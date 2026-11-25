@@ -117,9 +117,30 @@ class LocateAnythingWorker:
                 cb(state, stage, progress)
 
     @torch.inference_mode()
-    def detect(self, image: Image.Image, categories: list[str]) -> dict:
+    def detect(
+        self,
+        image: Image.Image,
+        categories: list[str],
+        prompt_template: str = "",
+        extra_instructions: str = "",
+    ) -> dict:
         cats = "</c>".join(categories)
-        prompt = f"Locate all the instances that matches the following description: {cats}."
+        default_prompt = f"Locate all the instances that matches the following description: {cats}."
+        template = (prompt_template or "").strip()
+        if template:
+            prompt = (
+                template.replace("{categories}", cats)
+                if "{categories}" in template
+                else f"{default_prompt} {template}"
+            )
+        else:
+            prompt = default_prompt
+        extra = (extra_instructions or "").strip()
+        if extra:
+            if "{instructions}" in prompt:
+                prompt = prompt.replace("{instructions}", extra)
+            else:
+                prompt = f"{prompt.rstrip()} {extra}"
         return self._predict(image, prompt)
 
     @torch.inference_mode()
@@ -380,7 +401,12 @@ def _get_max_long_side() -> int:
     return _max_long_side
 
 
-def detect(image_path: str | Path, categories: list[str]) -> dict:
+def detect(
+    image_path: str | Path,
+    categories: list[str],
+    prompt_template: str = "",
+    extra_instructions: str = "",
+) -> dict:
     try:
         worker = _get_worker()
     except Exception as exc:
@@ -406,7 +432,12 @@ def detect(image_path: str | Path, categories: list[str]) -> dict:
             w, h = new_w, new_h
 
         try:
-            result = worker.detect(img, categories)
+            result = worker.detect(
+                img,
+                categories,
+                prompt_template=prompt_template,
+                extra_instructions=extra_instructions,
+            )
             raw_text = result["answer"]
             logger.debug("Raw model response: %r", raw_text)
         except Exception as exc:

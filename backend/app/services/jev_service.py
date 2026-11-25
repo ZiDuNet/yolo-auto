@@ -13,7 +13,9 @@ import json
 import logging
 import math
 import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -37,20 +39,151 @@ JEV_MAX_FILE_BYTES = 16 * 1024 * 1024
 IMAGE_HEADERS = {"TypeSafe-Danger-Zone-Images": "true"}
 
 
+def normalize_base_url(provider: str, raw: str) -> str:
+    """Normalize a Jev API root.
+
+    The TypeSafe SDK appends ``/v1/systemone`` itself, so users may paste the
+    root, ``/v1``, or the full endpoint. OpenRouter appends
+    ``/api/alpha/decisions`` in the same way.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Base URL must be an http(s) URL")
+
+    path = parsed.path.rstrip("/")
+    suffixes = (
+        ("/api/alpha/decisions",)
+        if provider == "openrouter"
+        else ("/v1/systemone", "/systemone", "/v1")
+    )
+    for suffix in suffixes:
+        if path.endswith(suffix):
+            path = path[: -len(suffix)]
+            break
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path.rstrip("/"), "", ""))
+
+
+def probe_decision_api(
+    *,
+    provider: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    timeout: float = 15.0,
+) -> dict[str, Any]:
+    """Validate a Jev decision endpoint with a real System One request."""
+    root = normalize_base_url(provider, base_url)
+    if not root:
+        raise ValueError("Base URL is required")
+
+    question = {
+        "type": "choice",
+        "instructions": "Is this request a connectivity test?",
+        "criteria": {
+            "yes": "A connectivity test from an annotation platform.",
+            "no": "Something else.",
+        },
+    }
+    state = "Connectivity test from the annotation platform."
+    resolved_model = (model or "").strip() or "jev-latest"
+
+    if provider == "openrouter":
+        endpoint = f"{root}/api/alpha/decisions"
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(
+                {
+                    "state": state,
+                    "model": resolved_model,
+                    "questions": {"ping": question},
+                }
+            ).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                json.loads(response.read())
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                "决策接口返回了非 JSON 内容；请确认 Base URL 是 API 根地址，而不是网站首页。"
+            ) from exc
+        except urllib.error.HTTPError as exc:
+            raise ValueError(f"决策接口连接失败：{_http_error_message(exc)}") from exc
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(f"决策接口连接失败：{exc}") from exc
+        return {
+            "reachable": True,
+            "statusCode": 200,
+            "endpoint": endpoint,
+            "message": "决策接口连接成功（POST /api/alpha/decisions）。",
+            "requestShape": "state + model + questions",
+        }
+
+    try:
+        from typesafe_sdk import TypeSafeClient
+    except ImportError as exc:  # pragma: no cover - depends on install
+        raise ValueError(
+            "typesafe-sdk is not installed. Run: pip install 'typesafe-sdk[pil]'"
+        ) from exc
+
+    endpoint = f"{root}/v1/systemone"
+    try:
+        client = TypeSafeClient(
+            api_key=api_key or "local",
+            base_url=root,
+            timeout=timeout,
+        )
+        response = client.system_one(
+            state=state,
+            questions={"ping": question},
+            model=resolved_model,
+        )
+        if hasattr(response, "model_dump"):
+            response.model_dump(mode="json")
+    except Exception as exc:
+        raise ValueError(f"决策接口连接失败：{exc}") from exc
+    return {
+        "reachable": True,
+        "statusCode": 200,
+        "endpoint": endpoint,
+        "message": "决策接口连接成功（POST /v1/systemone）。",
+        "requestShape": "state + model + questions",
+    }
+
+
 class JevError(Exception):
     """Base class for Jev failures."""
+
+    status_code = 502
 
 
 class JevNotConfiguredError(JevError):
     """No TypeSafe API key is configured."""
 
+    status_code = 503
+
 
 class JevRequestError(JevError):
     """The request itself is invalid (4xx). Do not fall back automatically."""
 
+    status_code = 400
+
 
 class JevUnavailableError(JevError):
     """Transient or transport failure. A local fallback may be attempted."""
+
+    def __init__(self, message: str = "Jev is unavailable", status_code: int = 502) -> None:
+        self.status_code = status_code
+        super().__init__(message)
 
 
 class JevState(enum.StrEnum):
@@ -90,11 +223,24 @@ def _set_state(
 
 
 def get_status() -> dict[str, Any]:
+    from .provider_store import get_active_config
+
+    active = get_active_config()
+    if active.provider == "openai_compat":
+        configured = bool(active.base_url and active.model)
+        return {
+            "state": JevState.LOADED if configured else JevState.UNLOADED,
+            "mode": "remote" if configured else "unconfigured",
+            "model": active.model,
+            "stage": "",
+            "progress": 100 if configured else 0,
+            "error": "" if configured else "VLM provider is not configured",
+        }
     if not settings.jev_configured:
         return {
             "state": JevState.UNLOADED,
             "mode": "unconfigured",
-            "model": settings.resolved_jev_model,
+            "model": active.model or settings.resolved_jev_model,
             "stage": "",
             "progress": 0,
             "error": "TYPESAFE_API_KEY not configured",
@@ -180,17 +326,28 @@ class JevTransport:
     ) -> dict[str, Any]:
         client = self._client()
         reference = f"image-{uuid.uuid4().hex}"
-        try:
-            response = client.system_one(
-                model=model,
-                state=_state_with_extra(reference, extra_state),
-                questions=questions,
-                assets={reference: _image_asset(image)},
-                extra_headers=headers,
-            )
-        except Exception as exc:
-            _raise_transport_error(exc)
-        return _response_to_dict(response)
+        max_retries = max(0, int(settings.jev_max_retries))
+        for attempt in range(max_retries + 1):
+            try:
+                response = client.system_one(
+                    model=model,
+                    state=_state_with_extra(reference, extra_state),
+                    questions=questions,
+                    extra_body={"assets": {reference: _image_asset(image)}},
+                    extra_headers=headers,
+                )
+                return _response_to_dict(response)
+            except Exception as exc:
+                if attempt >= max_retries or not _is_retryable_transport_error(exc):
+                    _raise_transport_error(exc)
+                logger.warning(
+                    "Jev TypeSafe request failed (attempt %s/%s): %s",
+                    attempt + 1,
+                    max_retries + 1,
+                    exc,
+                )
+                _sleep_before_retry(attempt)
+        raise JevUnavailableError("Jev request failed after retries")
 
 
 class OpenRouterTransport:
@@ -238,16 +395,41 @@ class OpenRouterTransport:
             },
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read())
-        except urllib.error.HTTPError as exc:
-            message = _http_error_message(exc)
-            if exc.code in (400, 404, 413, 422):
-                raise JevRequestError(message) from exc
-            raise JevUnavailableError(message) from exc
-        except Exception as exc:
-            raise JevUnavailableError(str(exc)) from exc
+        max_retries = max(0, int(settings.jev_max_retries))
+        for attempt in range(max_retries + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return json.loads(response.read())
+            except urllib.error.HTTPError as exc:
+                message = _http_error_message(exc)
+                if exc.code in (400, 404, 413, 422):
+                    raise JevRequestError(message) from exc
+                if (
+                    attempt < max_retries
+                    and exc.code != 402
+                    and (exc.code == 429 or exc.code >= 500)
+                ):
+                    logger.warning(
+                        "Jev OpenRouter request failed (attempt %s/%s): %s",
+                        attempt + 1,
+                        max_retries + 1,
+                        message,
+                    )
+                    _sleep_before_retry(attempt)
+                    continue
+                raise JevUnavailableError(message, status_code=exc.code) from exc
+            except Exception as exc:
+                if attempt < max_retries:
+                    logger.warning(
+                        "Jev OpenRouter transport error (attempt %s/%s): %s",
+                        attempt + 1,
+                        max_retries + 1,
+                        exc,
+                    )
+                    _sleep_before_retry(attempt)
+                    continue
+                raise JevUnavailableError(str(exc)) from exc
+        raise JevUnavailableError("Jev request failed after retries")
 
 
 def _http_error_message(exc: urllib.error.HTTPError) -> str:
@@ -266,9 +448,35 @@ def _raise_transport_error(exc: Exception) -> None:
     if not isinstance(status_code, int):
         status_code = getattr(exc, "status", None)
     message = str(exc)
+    if status_code == 402:
+        raise JevUnavailableError(
+            "TypeSafe 账户计划不支持图片与框标注（402）：图片和 Box 问题需要付费计划。"
+            "请在 jevmodel.org/pricing 升级，或在设置中改用 VLM 接入。"
+            f"原始信息：{message}",
+            status_code=402,
+        ) from exc
     if status_code in (400, 404, 413, 422):
         raise JevRequestError(message) from exc
     raise JevUnavailableError(message) from exc
+
+
+def _retry_status(exc: Exception) -> int | None:
+    for attr in ("code", "status_code", "status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    return None
+
+
+def _is_retryable_transport_error(exc: Exception) -> bool:
+    status = _retry_status(exc)
+    if status is None:
+        return True
+    return status == 429 or status >= 500
+
+
+def _sleep_before_retry(attempt: int) -> None:
+    time.sleep(min(8.0, 1.0 * 2**attempt))
 
 
 _transport: JevTransport | OpenRouterTransport | None = None
@@ -381,13 +589,20 @@ def _encode_checked(image: Image.Image) -> None:
 
 
 def _image_asset(image: Image.Image) -> Any:
-    try:
-        from typesafe_sdk import Image as TypeSafeImage
-    except ImportError as exc:  # pragma: no cover - depends on install
-        raise JevUnavailableError(
-            "typesafe-sdk is not installed. Run: pip install 'typesafe-sdk[pil]'"
-        ) from exc
-    return TypeSafeImage.from_pil(image)
+    """Encode an image as an inline base64 asset.
+
+    TypeSafe rejects the SDK's multipart asset upload with a misleading
+    "Request body must be a JSON object" error, so images are sent inline.
+    """
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=90, optimize=True)
+    return {
+        "type": "image",
+        "format": "jpeg",
+        "data_base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+    }
 
 
 @dataclass(frozen=True)

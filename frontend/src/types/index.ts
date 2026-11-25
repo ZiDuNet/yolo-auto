@@ -7,6 +7,23 @@ export interface BBox {
   y2: number;
   confidence: number | null;
   maskPolygon?: number[][] | null;
+  /** OBB rotation in degrees around the box centre. */
+  angle?: number | null;
+  /** Pose keypoints: [[x, y, v], ...]. */
+  keypoints?: number[][] | null;
+}
+
+export type CanvasMode = "view" | "draw" | "polygon" | "keypoint";
+
+export interface BBoxPatch {
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  className?: string;
+  maskPolygon?: number[][] | null;
+  angle?: number | null;
+  keypoints?: number[][] | null;
 }
 
 export type ReviewStatus = "pending" | "accepted" | "rejected";
@@ -27,9 +44,18 @@ export interface Detection {
   reviewStatus: ReviewStatus;
   createdAt: string;
   boxes: BBox[];
+  isEmpty: boolean;
+  emptyReason?: string | null;
 }
 
 export type DetectResponse = Detection;
+
+export interface YoloPrelabelConfig {
+  jobId?: string;
+  token?: string;
+  conf: number;
+  iou: number;
+}
 
 export interface TrainingJob {
   id: string;
@@ -42,6 +68,7 @@ export interface TrainingJob {
   trainRatio: number;
   valRatio: number;
   taskType: string;
+  framework?: string;
   detectionIds: string[];
   classMap: Record<string, string> | null;
   status: "pending" | "running" | "completed" | "failed";

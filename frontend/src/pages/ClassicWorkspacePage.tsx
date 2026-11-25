@@ -66,7 +66,7 @@ export function ClassicWorkspacePage() {
           <Link to={`/projects/${projectId}?tab=annotate`} className="flex min-w-0 items-center gap-2.5">
             <BrandMark className="size-7 shrink-0" />
             <span className="min-w-0">
-              <span className="block text-[15px] font-semibold leading-tight tracking-tight">AutoYOLO · {t("project.classicWorkspace")}</span>
+              <span className="block text-[15px] font-semibold leading-tight tracking-tight">{t("brand.name")} · {t("project.classicWorkspace")}</span>
               <span className="block truncate text-[11px] text-muted-foreground">{project.data?.name ?? t("app.tagline")}</span>
             </span>
           </Link>

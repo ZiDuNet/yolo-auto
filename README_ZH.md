@@ -1,4 +1,4 @@
-# Jev-AutoYOLO
+# 潮汐·铸模（ChaoXi Foundry）
 
 [English](README.md) | 简体中文
 
@@ -56,7 +56,7 @@ flowchart LR
 
 完整指南：快速开始、标注最佳实践、训练参数调优、模型部署。
 
-### 生产部署（无 Docker）
+### 生产部署（主机）
 
 使用仓库自带的部署脚本完成依赖安装、前端构建、数据库初始化，并由后端同时提供 UI 和 API（只需一个端口）。
 
@@ -70,6 +70,9 @@ flowchart LR
 ./deploy.sh restart
 ./deploy.sh stop
 ./deploy.sh logs
+./deploy.sh doctor     # 环境自检（Python/DB/端口/GPU/磁盘）
+./deploy.sh backup     # 数据库 + 数据目录备份
+./deploy.sh upgrade    # 依赖 + 迁移 + 前端构建 + 重启
 ```
 
 访问 `http://<host>:8000`，API 文档为 `http://<host>:8000/docs`。
@@ -81,7 +84,20 @@ flowchart LR
 - `backend/autolabeling.db` — 默认 SQLite 数据库
 - `backend/modelscope_models/` — 网页下载的模型缓存
 
-开发模式（Vite 热更新）请使用 `./start.sh` 或 `python3 cli.py start`。仓库保留可选的 `docker-compose.yml`，供偏好容器的用户使用，但不是默认部署方式。
+systemd 与 nginx 模板位于 `deploy/`，完整步骤（含 PostgreSQL、HTTPS、AMD ROCm、故障排查）见 **[部署指南](docs/deployment.md)**。
+
+### Docker Compose
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
+docker compose up -d --build              # CPU / 仅远程 Jev
+docker compose -f docker-compose.yml -f docker-compose.gpu-nvidia.yml up -d --build
+```
+
+默认 UI 在 `:8080`。NVIDIA 需宿主机安装 nvidia-container-toolkit；AMD ROCm 建议主机部署。详见 [部署指南](docs/deployment.md)。
+
+开发模式（Vite 热更新）请使用 `./start.sh` 或 `python3 cli.py start`。
 
 ### 手动安装
 
@@ -99,9 +115,11 @@ flowchart LR
 
 **安装：**
 
+> 仓库地址目前仍沿用旧名 `Jev-AutoYOLO`，平台对外名称已更改为潮汐·铸模（ChaoXi Foundry）。
+
 ```bash
 git clone https://github.com/DreamBlooms/Jev-AutoYOLO
-cd Jev-AutoYOLO
+cd Jev-AutoYOLO   # 目录名可按需改为 chaoxi-foundry
 
 # 后端
 cd backend

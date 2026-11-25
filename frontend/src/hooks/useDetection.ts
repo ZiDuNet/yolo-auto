@@ -1,4 +1,5 @@
 import { useAppStore } from "@/store/useAppStore";
+import type { YoloPrelabelConfig } from "@/types";
 export function useDetectionListInfiniteQuery() {
   const projectId = useAppStore((s) => s.currentProjectId);
   return useInfiniteQuery({
@@ -27,14 +28,17 @@ export function useDetectMutation() {
       sam2ScoreThreshold,
       useSam3,
       useVlm,
+      modelProvider,
       extraState,
       extraInstructions,
       categoryInstructions,
+      promptTemplate,
       sam3Text,
       useSam3Seg,
       sam3Threshold,
       sam3MaskThreshold,
       signal,
+      yoloConfig,
     }: {
       file: File;
       categories: string[];
@@ -42,14 +46,17 @@ export function useDetectMutation() {
       sam2ScoreThreshold?: number;
       useSam3?: boolean;
       useVlm?: boolean;
+      modelProvider?: string;
       extraState?: string;
       extraInstructions?: string;
       categoryInstructions?: Record<string, string>;
+      promptTemplate?: string;
       sam3Text?: string;
       useSam3Seg?: boolean;
       sam3Threshold?: number;
       sam3MaskThreshold?: number;
       signal?: AbortSignal;
+      yoloConfig?: YoloPrelabelConfig;
     }) =>
       detectImage(
         file,
@@ -58,6 +65,7 @@ export function useDetectMutation() {
         sam2ScoreThreshold,
         useSam3,
         useVlm,
+        modelProvider,
         sam3Text,
         useSam3Seg,
         sam3Threshold,
@@ -65,8 +73,11 @@ export function useDetectMutation() {
         extraState,
         extraInstructions,
         categoryInstructions,
+        promptTemplate,
         signal,
         projectId ?? undefined,
+        true,
+        yoloConfig,
       ),
     onMutate: ({ useSam2 }) => {
       qc.invalidateQueries({ queryKey: ["model-status"] });

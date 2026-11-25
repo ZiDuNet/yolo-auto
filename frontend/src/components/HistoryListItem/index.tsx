@@ -7,6 +7,8 @@ interface HistoryListItemProps {
   virtualRow: VirtualItem;
   measureElement: (node: Element | null) => void;
   selectedSet: Set<string>;
+  checked: boolean;
+  onToggleChecked: (id: string) => void;
   onSelect: (det: Detection) => void;
   onDelete: (id: string) => void;
   isDeleting: boolean;
@@ -18,6 +20,8 @@ export const HistoryListItem = memo(
     virtualRow,
     measureElement,
     selectedSet,
+    checked,
+    onToggleChecked,
     onSelect,
     onDelete,
     isDeleting,
@@ -42,6 +46,16 @@ export const HistoryListItem = memo(
           className="h-full cursor-pointer rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50"
         >
           <div className="flex gap-2">
+            <div
+              className="flex shrink-0 items-start pt-0.5"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <Checkbox
+                checked={checked}
+                onCheckedChange={() => onToggleChecked(det.id)}
+                aria-label={t("historyList.selectItem")}
+              />
+            </div>
             <img
               src={`${API_BASE}/detections/${det.id}/image`}
               alt=""
@@ -50,7 +64,16 @@ export const HistoryListItem = memo(
               className="h-12 w-12 rounded object-cover flex-shrink-0"
             />
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium text-gray-700 truncate">{det.imageName}</p>
+              <div className="flex min-w-0 items-center gap-1">
+                <p className="min-w-0 flex-1 truncate text-xs font-medium text-gray-700">
+                  {det.imageName}
+                </p>
+                {det.isEmpty && (
+                  <span className="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[10px] font-medium text-gray-500">
+                    {t("historyList.emptyBadge")}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-gray-400 mt-0.5">
                 {new Date(det.createdAt).toLocaleString(
                   i18n.language.startsWith("zh") ? "zh-CN" : "en-US",
@@ -76,6 +99,8 @@ export const HistoryListItem = memo(
                     className={`inline-block rounded px-1 py-0.5 mr-1 text-[10px] font-medium ${
                       det.modelType === "sam3"
                         ? "bg-violet-100 text-violet-700"
+                        : det.modelType === "yolo"
+                          ? "bg-cyan-100 text-cyan-700"
                         : det.modelType?.startsWith("jev")
                           ? "bg-emerald-100 text-emerald-700"
                           : det.modelType === "vlm+sam2"
@@ -85,6 +110,8 @@ export const HistoryListItem = memo(
                   >
                     {det.modelType === "sam3"
                       ? "SAM3"
+                      : det.modelType === "yolo"
+                        ? "YOLO"
                       : det.modelType?.startsWith("jev")
                         ? det.modelType === "jev+sam3"
                           ? "JEV+SAM3"
@@ -113,6 +140,8 @@ export const HistoryListItem = memo(
                     {[
                       ["yolo", "YOLO (.txt)"],
                       ["yolo-seg", "YOLO Segmentation"],
+                      ["yolo-obb", "YOLO OBB"],
+                      ["yolo-pose", "YOLO Pose"],
                       ["coco", "COCO (.json)"],
                       ["voc", "Pascal VOC (.xml)"],
                       ["createml", "CreateML (.json)"],
@@ -123,6 +152,8 @@ export const HistoryListItem = memo(
                           const labels: Record<string, string> = {
                             yolo: "YOLO",
                             "yolo-seg": "YOLO_Seg",
+                            "yolo-obb": "YOLO_OBB",
+                            "yolo-pose": "YOLO_Pose",
                             coco: "COCO",
                             voc: "VOC",
                             createml: "CreateML",

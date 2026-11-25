@@ -1,4 +1,4 @@
-# Jev-AutoYOLO 项目架构设计图
+# 潮汐·铸模（ChaoXi Foundry）项目架构设计图
 
 根据对当前代码库的分析，这是一个全栈架构的 AI 平台，主要用于基于 Jev（TypeSafe System One）的自动标注、可选本地 VLM 回退以及 YOLO 模型训练。项目采用现代化的前后端分离架构，默认通过 `deploy.sh` 原生部署；仓库同时保留可选的 `docker-compose.yml`。
 

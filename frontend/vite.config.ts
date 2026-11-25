@@ -66,6 +66,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: ["autoyolo.bj.pagep.cn", ".pagep.cn"],
     proxy: {
       "/api": {
         target: `http://localhost:${process.env.VITE_BACKEND_PORT || 8000}`,

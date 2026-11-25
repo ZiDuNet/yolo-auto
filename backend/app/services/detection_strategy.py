@@ -23,6 +23,7 @@ class DetectionResult:
         model_name: str = "",
         provider: str = "vlm",
         used_sam3: bool = False,
+        empty_reason: str | None = None,
     ):
         self.boxes = boxes
         self.img_w = img_w
@@ -32,6 +33,7 @@ class DetectionResult:
         self.model_name = model_name
         self.provider = provider
         self.used_sam3 = used_sam3
+        self.empty_reason = empty_reason
 
 
 class DetectionStrategy(ABC):
@@ -68,6 +70,7 @@ def _result_metadata(result: dict) -> dict:
         "model_name": result.get("model_name", ""),
         "provider": result.get("provider", "vlm"),
         "used_sam3": bool(result.get("used_sam3", False)),
+        "empty_reason": result.get("empty_reason"),
     }
 
 
@@ -81,9 +84,11 @@ class JevDetection(DetectionStrategy):
         result = self._vlm_detect(
             filepath,
             categories,
+            disable_thinking=kwargs.get("disable_thinking", True),
             extra_state=kwargs.get("extra_state"),
             extra_instructions=kwargs.get("extra_instructions", ""),
             category_instructions=kwargs.get("category_instructions"),
+            prompt_template=kwargs.get("prompt_template", ""),
         )
         boxes, orig_w, orig_h = _normalise_result(result)
         return DetectionResult(
@@ -108,9 +113,11 @@ class JevWithSAM2(DetectionStrategy):
         result = self._vlm_detect(
             filepath,
             categories,
+            disable_thinking=kwargs.get("disable_thinking", True),
             extra_state=kwargs.get("extra_state"),
             extra_instructions=kwargs.get("extra_instructions", ""),
             category_instructions=kwargs.get("category_instructions"),
+            prompt_template=kwargs.get("prompt_template", ""),
         )
         boxes, orig_w, orig_h = _normalise_result(result)
 
@@ -142,7 +149,9 @@ class SAM3Detection(DetectionStrategy):
         self._sam3_segment = sam3_segment_fn
 
     def detect(self, filepath: str, categories: list[str], **kwargs) -> DetectionResult:
-        text = " ".join(categories) if categories else ""
+        joined = " ".join(categories) if categories else ""
+        text = (kwargs.get("sam3_text") or "").strip()
+        text = text.replace("{categories}", joined) if text else joined
         use_seg = kwargs.get("use_sam3_seg", True)
         threshold = kwargs.get("sam3_threshold", 0.5)
         mask_threshold = kwargs.get("sam3_mask_threshold", 0.5)
@@ -175,6 +184,7 @@ def create_strategy(
     use_sam2: bool = False,
     use_sam3: bool = False,
     use_vlm: bool = False,
+    model_provider: str = "",
 ) -> DetectionStrategy:
     if use_sam3:
         from .sam3_client import segment_sam3
@@ -188,7 +198,13 @@ def create_strategy(
     else:
         from .vlm_provider import detect_with_provider
 
-        detect_fn = detect_with_provider
+        def detect_fn(filepath, categories, **kwargs):
+            return detect_with_provider(
+                filepath,
+                categories,
+                provider_override=model_provider,
+                **kwargs,
+            )
 
     if use_sam2:
         from .sam2_service import segment_image

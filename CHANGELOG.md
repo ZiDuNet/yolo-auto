@@ -1,5 +1,7 @@
 # Changelog
 
+> 平台已更名为 **潮汐·铸模（ChaoXi Foundry）**。以下历史条目保留原始名称。
+
 ## v1.6.0 (2026-11-02)
 
 ### Jev AutoYOLO

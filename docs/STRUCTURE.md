@@ -1,7 +1,7 @@
 # Project Structure
 
 ```
-Jev-AutoYOLO/
+chaoxi-foundry/
 ├── backend/
 │   ├── app/
 │   │   ├── api/

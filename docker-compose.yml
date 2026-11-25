@@ -1,76 +1,127 @@
+# Default deployment: CPU-safe on any Linux host.
+#
+#   cp .env.example .env        # compose settings (ports, DB password)
+#   cp backend/.env.example backend/.env
+#   docker compose up -d --build
+#
+# GPU hosts use an override file:
+#   NVIDIA: docker compose -f docker-compose.yml -f docker-compose.gpu-nvidia.yml up -d --build
+#
+# Only the frontend port is published by default. The backend is reachable on
+# 127.0.0.1 for debugging and on the internal network as "backend:8000".
+
+name: chaoxi-foundry
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: autolabeling
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:-autolabeling}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d autolabeling"]
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-autolabeling}",
+        ]
       interval: 5s
-      retries: 5
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
+    logging: *default-logging
 
   backend:
-    image: ${BACKEND_IMAGE:-jev-autoyolo-backend:local}
+    image: ${BACKEND_IMAGE:-chaoxi-foundry-backend:local}
     build:
       context: ./backend
       dockerfile: Dockerfile
       args:
         INSTALL_SAM3: ${INSTALL_SAM3:-false}
-    ports:
-      - "8000:8000"
-      - "8002:8002"
+        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-}
+    env_file:
+      - ./backend/.env
     environment:
-      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db:5432/autolabeling
+      # Compose always owns the database connection; everything else comes
+      # from backend/.env so there is a single source of truth.
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-autolabeling}
       PYTHONPATH: /app
       HF_HOME: /home/appuser/.cache/huggingface
-      HF_TOKEN: ${HF_TOKEN:-}
-      DEVICE: ${DEVICE:-}
-      ANNOTATION_ONLY: ${ANNOTATION_ONLY:-false}
-      JEV_PROVIDER: ${JEV_PROVIDER:-typesafe}
-      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      JEV_MODEL: ${JEV_MODEL:-}
-      JEV_MULTI_INSTANCE: ${JEV_MULTI_INSTANCE:-auto}
-      JEV_FALLBACK_TO_LOCAL: ${JEV_FALLBACK_TO_LOCAL:-true}
     volumes:
-      - model-cache:/app/model
-      - modelscope-models:/app/modelscope_models
-      - sam3-cache:/home/appuser/.cache/huggingface
       - uploads:/app/uploads
-      - training-data:/app/training_runs
+      - training-runs:/app/training_runs
+      - trained-models:/app/trained_models
+      - model-cache:/app/model
+      - modelscope-cache:/app/modelscope_models
+      - artifacts:/app/storage
+      - import-chunks:/app/import_chunks
+      - import-progress:/app/import_progress
+      - external-models:/app/external_models
+      - pretrained:/app/pretrained
+      - hf-cache:/home/appuser/.cache/huggingface
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    expose:
+      - "8002"
+    shm_size: ${SHM_SIZE:-4gb}
+    init: true
+    stop_grace_period: 60s
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=5)",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    logging: *default-logging
 
   frontend:
-    image: ${FRONTEND_IMAGE:-jev-autoyolo-frontend:local}
+    image: ${FRONTEND_IMAGE:-chaoxi-foundry-frontend:local}
     build:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "80:80"
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   pgdata:
-  model-cache:
-  modelscope-models:
-  sam3-cache:
   uploads:
-  training-data:
+  training-runs:
+  trained-models:
+  model-cache:
+  modelscope-cache:
+  artifacts:
+  import-chunks:
+  import-progress:
+  external-models:
+  pretrained:
+  hf-cache:

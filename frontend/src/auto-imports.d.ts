@@ -23,9 +23,12 @@ declare global {
   const AlertDialogTrigger: typeof import('./components/ui/alert-dialog').AlertDialogTrigger
   const AlertTitle: typeof import('./components/ui/alert').AlertTitle
   const AnnotationExportPanel: typeof import('./components/AnnotationExportPanel/index').AnnotationExportPanel
+  const ArtifactField: typeof import('./components/tools/ArtifactField').ArtifactField
+  const ArtifactList: typeof import('./components/tools/ArtifactList').ArtifactList
   const BOX_COLORS: typeof import('./lib/constants').BOX_COLORS
   const Badge: typeof import('./components/ui/badge').Badge
   const BatchProgress: typeof import('./components/BatchProgress/index').BatchProgress
+  const BoxGeometryEditor: typeof import('./components/DetectionResult/index').BoxGeometryEditor
   const BrandMark: typeof import('./components/BrandMark').BrandMark
   const Button: typeof import('./components/ui/button').Button
   const CANVAS_MAX_H: typeof import('./lib/constants').CANVAS_MAX_H
@@ -38,7 +41,9 @@ declare global {
   const CardFooter: typeof import('./components/ui/card').CardFooter
   const CardHeader: typeof import('./components/ui/card').CardHeader
   const CardTitle: typeof import('./components/ui/card').CardTitle
+  const CategoryChangeDialog: typeof import('./components/CategoryChangeDialog/index').CategoryChangeDialog
   const CategoryInput: typeof import('./components/CategoryInput/index').CategoryInput
+  const CategoryManagerDialog: typeof import('./components/CategoryManagerDialog/index').CategoryManagerDialog
   const Checkbox: typeof import('./components/ui/checkbox').Checkbox
   const ClassicWorkspacePage: typeof import('./pages/ClassicWorkspacePage').ClassicWorkspacePage
   const ConfirmAction: typeof import('./components/ConfirmAction').ConfirmAction
@@ -88,11 +93,13 @@ declare global {
   const HistoryListItem: typeof import('./components/HistoryListItem/index').HistoryListItem
   const HistorySkeleton: typeof import('./components/LoadingSkeleton/index').HistorySkeleton
   const Home: typeof import('./pages/Home').Home
+  const HotkeyHelpDialog: typeof import('./components/HotkeyHelpDialog/index').HotkeyHelpDialog
   const HoverPopover: typeof import('./components/ui/ant-compat').HoverPopover
   const HoverPreview: typeof import('./components/Training/HoverPreview/index').HoverPreview
   const ImageUploader: typeof import('./components/ImageUploader/index').ImageUploader
   const Input: typeof import('./components/ui/input').Input
   const JevAdvancedSettings: typeof import('./components/JevAdvancedSettings/index').JevAdvancedSettings
+  const JobDock: typeof import('./components/jobs/JobDock').JobDock
   const JobHistoryList: typeof import('./components/Training/JobHistoryList/index').JobHistoryList
   const KeyframeGrid: typeof import('./components/KeyframeGrid/index').KeyframeGrid
   const Label: typeof import('./components/ui/label').Label
@@ -117,8 +124,10 @@ declare global {
   const ProjectDetailPage: typeof import('./pages/ProjectDetailPage').ProjectDetailPage
   const ProjectTrainingPanel: typeof import('./components/project/TrainingPanel').ProjectTrainingPanel
   const ProjectsPage: typeof import('./pages/ProjectsPage').ProjectsPage
+  const ProviderSettingsCard: typeof import('./components/ProviderSettingsCard').ProviderSettingsCard
   const QueryClient: typeof import('@tanstack/react-query').QueryClient
   const QueryClientProvider: typeof import('@tanstack/react-query').QueryClientProvider
+  const ReidSearchModal: typeof import('./components/Training/ReidSearchModal/index').ReidSearchModal
   const ResultTable: typeof import('./components/ResultTable/index').ResultTable
   const ReviewPage: typeof import('./pages/ReviewPage').ReviewPage
   const ReviewPanel: typeof import('./components/project/ReviewPanel').ReviewPanel
@@ -147,6 +156,8 @@ declare global {
   const ThemeContext: typeof import('./hooks/useTheme').ThemeContext
   const ThemeProvider: typeof import('./components/ThemeProvider/index').ThemeProvider
   const Toaster: typeof import('./components/ui/sonner').Toaster
+  const ToolForm: typeof import('./components/tools/ToolForm').ToolForm
+  const ToolsPage: typeof import('./pages/ToolsPage').ToolsPage
   const TrainingCandidateList: typeof import('./components/Training/TrainingCandidateList/index').TrainingCandidateList
   const TrainingJobItem: typeof import('./components/Training/TrainingJobItem/index').TrainingJobItem
   const TrainingPanel: typeof import('./components/TrainingPanel/index').TrainingPanel
@@ -157,15 +168,18 @@ declare global {
   const VideoList: typeof import('./components/VideoPanel/VideoList').VideoList
   const VideoPanel: typeof import('./components/VideoPanel/index').VideoPanel
   const VideoValidator: typeof import('./components/VideoValidator/index').VideoValidator
+  const YoloPrelabelSettings: typeof import('./components/YoloPrelabelSettings/index').YoloPrelabelSettings
   const addBox: typeof import('./services/api').addBox
   const apiErrorMessage: typeof import('./lib/errors').apiErrorMessage
   const applyFilter: typeof import('./lib/filterBoxes').applyFilter
+  const artifactDownloadUrl: typeof import('./services/toolsApi').artifactDownloadUrl
   const badgeVariants: typeof import('./components/ui/badge').badgeVariants
   const batchFileMap: typeof import('./lib/cache').batchFileMap
   const buttonVariants: typeof import('./components/ui/button').buttonVariants
   const cache: typeof import('react').cache
   const cacheSignal: typeof import('react').cacheSignal
   const cancelImport: typeof import('./services/api').cancelImport
+  const cancelJob: typeof import('./services/toolsApi').cancelJob
   const cancelTrainingJob: typeof import('./services/api').cancelTrainingJob
   const chartUrl: typeof import('./services/api').chartUrl
   const checkSam3Health: typeof import('./services/api').checkSam3Health
@@ -174,12 +188,15 @@ declare global {
   const createProject: typeof import('./services/api').createProject
   const createRef: typeof import('react').createRef
   const deleteAllVideos: typeof import('./services/api').deleteAllVideos
+  const deleteArtifact: typeof import('./services/toolsApi').deleteArtifact
   const deleteBox: typeof import('./services/api').deleteBox
   const deleteDetection: typeof import('./services/api').deleteDetection
+  const deleteDetectionsBulk: typeof import('./services/api').deleteDetectionsBulk
   const deleteProject: typeof import('./services/api').deleteProject
   const deleteTrainingJob: typeof import('./services/api').deleteTrainingJob
   const deleteVideo: typeof import('./services/api').deleteVideo
   const detectImage: typeof import('./services/api').detectImage
+  const discoverProviderModels: typeof import('./services/api').discoverProviderModels
   const downloadBlob: typeof import('./services/api').downloadBlob
   const downloadDatasetUrl: typeof import('./services/api').downloadDatasetUrl
   const downloadModel: typeof import('./services/api').downloadModel
@@ -194,7 +211,11 @@ declare global {
   const fetchTrainingJobs: typeof import('./services/api').fetchTrainingJobs
   const fetchYoloSeries: typeof import('./services/api').fetchYoloSeries
   const fileUrlCache: typeof import('./lib/cache').fileUrlCache
+  const formatBytes: typeof import('./lib/toolsFormat').formatBytes
   const formatDate: typeof import('./lib/formatDate').formatDate
+  const formatDuration: typeof import('./lib/toolsFormat').formatDuration
+  const formatHotkey: typeof import('./hooks/useHotkeys').formatHotkey
+  const formatRelativeTime: typeof import('./lib/toolsFormat').formatRelativeTime
   const formatTime: typeof import('./lib/formatTime').formatTime
   const forwardRef: typeof import('react').forwardRef
   const generateYoloTxt: typeof import('./lib/yoloExport').generateYoloTxt
@@ -203,37 +224,54 @@ declare global {
   const getFileUrl: typeof import('./lib/cache').getFileUrl
   const getModelStatus: typeof import('./services/api').getModelStatus
   const getProject: typeof import('./services/api').getProject
+  const getPromptDefaults: typeof import('./services/api').getPromptDefaults
+  const getProviderSettings: typeof import('./services/api').getProviderSettings
   const getSam2Status: typeof import('./services/api').getSam2Status
   const getVideo: typeof import('./services/api').getVideo
   const importChunkCancel: typeof import('./services/api').importChunkCancel
   const importChunkComplete: typeof import('./services/api').importChunkComplete
   const importChunkInit: typeof import('./services/api').importChunkInit
   const importDataset: typeof import('./services/api').importDataset
+  const isEditableTarget: typeof import('./hooks/useHotkeys').isEditableTarget
   const keyframeImageUrl: typeof import('./services/api').keyframeImageUrl
   const lazy: typeof import('react').lazy
+  const listArtifacts: typeof import('./services/toolsApi').listArtifacts
   const listDetections: typeof import('./services/api').listDetections
+  const listJobs: typeof import('./services/toolsApi').listJobs
   const listProjects: typeof import('./services/api').listProjects
+  const listTools: typeof import('./services/toolsApi').listTools
   const listVideos: typeof import('./services/api').listVideos
+  const markDetectionEmpty: typeof import('./services/api').markDetectionEmpty
   const memo: typeof import('react').memo
+  const mergeProjectCategories: typeof import('./services/api').mergeProjectCategories
   const optimisticModelLoading: typeof import('./hooks/useModelEvents').optimisticModelLoading
   const optimisticModelUnloaded: typeof import('./hooks/useModelEvents').optimisticModelUnloaded
   const parseCategories: typeof import('./lib/parsers').parseCategories
   const redetectDetection: typeof import('./services/api').redetectDetection
+  const reidSearch: typeof import('./services/api').reidSearch
+  const renameProjectCategory: typeof import('./services/api').renameProjectCategory
   const renameTrainingJob: typeof import('./services/api').renameTrainingJob
   const request: typeof import('./services/request').request
+  const retryJob: typeof import('./services/toolsApi').retryJob
   const reviewDetection: typeof import('./services/api').reviewDetection
+  const runTool: typeof import('./services/toolsApi').runTool
   const saveFilterSettings: typeof import('./services/api').saveFilterSettings
+  const saveProviderSettings: typeof import('./services/api').saveProviderSettings
   const setInferenceDevice: typeof import('./services/api').setInferenceDevice
   const startTraining: typeof import('./services/api').startTraining
   const startTransition: typeof import('react').startTransition
+  const testProviderConnection: typeof import('./services/api').testProviderConnection
   const toast: typeof import('sonner').toast
   const tokenCache: typeof import('./lib/constants').tokenCache
   const unloadModel: typeof import('./services/api').unloadModel
   const unloadSam2: typeof import('./services/api').unloadSam2
   const unloadSam3: typeof import('./services/api').unloadSam3
+  const updateBox: typeof import('./services/api').updateBox
   const updateProject: typeof import('./services/api').updateProject
   const uploadCache: typeof import('./lib/constants').uploadCache
+  const uploadToolFile: typeof import('./services/toolsApi').uploadToolFile
   const uploadVideo: typeof import('./services/api').uploadVideo
+  const uploadYoloModel: typeof import('./services/api').uploadYoloModel
   const use: typeof import('react').use
   const useActionState: typeof import('react').useActionState
   const useAntdTable: typeof import('ahooks').useAntdTable
@@ -280,6 +318,7 @@ declare global {
   const useFusionTable: typeof import('ahooks').useFusionTable
   const useGetState: typeof import('ahooks').useGetState
   const useHistoryTravel: typeof import('ahooks').useHistoryTravel
+  const useHotkeys: typeof import('./hooks/useHotkeys').useHotkeys
   const useHover: typeof import('ahooks').useHover
   const useId: typeof import('react').useId
   const useImperativeHandle: typeof import('react').useImperativeHandle
@@ -289,6 +328,7 @@ declare global {
   const useInsertionEffect: typeof import('react').useInsertionEffect
   const useInterval: typeof import('ahooks').useInterval
   const useIsomorphicLayoutEffect: typeof import('ahooks').useIsomorphicLayoutEffect
+  const useJobs: typeof import('./hooks/useJobs').useJobs
   const useKeyPress: typeof import('ahooks').useKeyPress
   const useLatest: typeof import('ahooks').useLatest
   const useLayoutEffect: typeof import('react').useLayoutEffect
@@ -354,6 +394,15 @@ declare global {
 // for type re-export
 declare global {
   // @ts-ignore
+  export type { BatchFailure } from './hooks/useBatchDetection'
+  import('./hooks/useBatchDetection')
+  // @ts-ignore
+  export type { HotkeyDefinition, HotkeyHelpItem } from './hooks/useHotkeys'
+  import('./hooks/useHotkeys')
+  // @ts-ignore
+  export type { UseJobsResult } from './hooks/useJobs'
+  import('./hooks/useJobs')
+  // @ts-ignore
   export type { ThemeMode, ThemeContextValue } from './hooks/useTheme'
   import('./hooks/useTheme')
   // @ts-ignore
@@ -369,9 +418,12 @@ declare global {
   export type { FilterMode } from './lib/filterBoxes'
   import('./lib/filterBoxes')
   // @ts-ignore
-  export type { YoloSeries, AppConfig, ModelKind, ModelDownloadStatus, ImportResult, ImportProgress, ChunkInitResult } from './services/api'
+  export type { ReidMatch, YoloSeries, AppConfig, ProviderId, ProviderMode, ProviderProfile, ProviderState, ProviderModel, ModelKind, ModelDownloadStatus, ImportResult, ImportProgress, ChunkInitResult } from './services/api'
   import('./services/api')
   // @ts-ignore
-  export type { BBox, ReviewStatus, Detection, DetectResponse, TrainingJob, KeyFrame, VideoInfo, ListResponse, Project } from './types/index'
+  export type { BBox, CanvasMode, BBoxPatch, ReviewStatus, Detection, DetectResponse, YoloPrelabelConfig, TrainingJob, KeyFrame, VideoInfo, ListResponse, Project } from './types/index'
   import('./types/index')
+  // @ts-ignore
+  export type { ToolParamType, ToolParamOption, ToolParam, Tool, JobStatus, Job, Artifact, ToolParamValue, ToolParams, JobList, ArtifactListResult } from './types/tools'
+  import('./types/tools')
 }

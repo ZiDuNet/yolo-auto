@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,32 @@ import { useDetectMutation } from "./useDetection";
 import { optimisticModelLoading } from "./useModelEvents";
 import { API_BASE, tokenCache, uploadCache } from "@/lib/constants";
 import type { Detection } from "@/types";
+import type { YoloPrelabelConfig } from "@/types";
+
+interface FailedFile {
+  file: File;
+  error: Error;
+}
+
+interface BatchRunParams {
+  categories: string[];
+  useSam2: boolean;
+  sam2ScoreThreshold: number;
+  useSam3: boolean;
+  useVlm: boolean;
+  modelProvider: string;
+  extraState: string;
+  extraInstructions: string;
+  categoryInstructions: Record<string, string>;
+  promptTemplate: string;
+  sam3Text: string;
+  useSam3Seg: boolean;
+  sam3Threshold: number;
+  sam3MaskThreshold: number;
+  concurrency: number;
+  disableThinking: boolean;
+  yoloConfig?: YoloPrelabelConfig;
+}
 
 export function useDetectionProcess() {
   const { t } = useTranslation();
@@ -24,13 +50,22 @@ export function useDetectionProcess() {
     sam2ScoreThreshold,
     useSam3,
     useVlm,
+    detectionModel,
     extraState,
     extraInstructions,
     categoryInstructions,
+    promptTemplates,
     sam3Text,
     useSam3Seg,
     sam3Threshold,
     sam3MaskThreshold,
+    annotationConcurrency,
+    disableThinking,
+    yoloModelSource,
+    yoloJobId,
+    yoloToken,
+    yoloConf,
+    yoloIou,
     files,
     setFiles,
     setPreviewUrl,
@@ -44,10 +79,34 @@ export function useDetectionProcess() {
   const queryClient = useQueryClient();
   const detectMut = useDetectMutation();
   const abortRef = useRef<AbortController | null>(null);
+  const [failedFiles, setFailedFiles] = useState<FailedFile[]>([]);
+  const failedFilesRef = useRef<FailedFile[]>([]);
+  const failureOrderRef = useRef(new Map<File, number>());
+  const lastBatchParamsRef = useRef<BatchRunParams | null>(null);
+  const retryActionRef = useRef<() => void>(() => {});
+  const promptFlavor = useSam3
+    ? "sam3"
+    : detectionModel === "locate_anything"
+      ? "locate"
+      : detectionModel === "modelscope"
+        ? "modelscope"
+        : detectionModel === "vlm"
+          ? "vlm"
+          : "jev";
+  const promptTemplate = useSam3 ? "" : (promptTemplates[promptFlavor] ?? "");
 
   const { batchProgress, runBatch, cancelBatch, setBatchProgress } =
     useBatchDetection();
   const { validating, runValidation } = useYoloValidation();
+  const yoloConfig = useMemo<YoloPrelabelConfig | undefined>(() => {
+    if (detectionModel !== "yolo") return undefined;
+    return {
+      jobId: yoloModelSource === "trained" ? (yoloJobId ?? undefined) : undefined,
+      token: yoloModelSource === "upload" ? (yoloToken ?? undefined) : undefined,
+      conf: yoloConf,
+      iou: yoloIou,
+    };
+  }, [detectionModel, yoloModelSource, yoloJobId, yoloToken, yoloConf, yoloIou]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();
@@ -61,6 +120,117 @@ export function useDetectionProcess() {
     abortRef.current = ctrl;
     return ctrl;
   }, []);
+
+  const clearFailures = useCallback(() => {
+    failedFilesRef.current = [];
+    failureOrderRef.current.clear();
+    setFailedFiles([]);
+  }, []);
+
+  const applyFailures = useCallback((failures: FailedFile[]) => {
+    const next = failures.map(({ file, error }) => ({ file, error }));
+    failedFilesRef.current = next;
+    setFailedFiles(next);
+  }, []);
+
+  const recordFailure = useCallback((file: File, index: number, error: Error) => {
+    failureOrderRef.current.set(file, index);
+    const next = failedFilesRef.current.filter((item) => item.file !== file);
+    next.push({ file, error });
+    next.sort(
+      (left, right) =>
+        (failureOrderRef.current.get(left.file) ?? 0) -
+        (failureOrderRef.current.get(right.file) ?? 0),
+    );
+    failedFilesRef.current = next;
+    setFailedFiles(next);
+  }, []);
+
+  const handleBatchItem = useCallback(
+    (data: Detection, file: File) => {
+      batchFileMap.set(data.id, file);
+      setBatchResults((prev) => {
+        const exists = prev.some((item) => item.id === data.id);
+        return exists ? prev : [...prev, data];
+      });
+      if (failedFilesRef.current.some((item) => item.file === file)) {
+        const remaining = failedFilesRef.current.filter((item) => item.file !== file);
+        failedFilesRef.current = remaining;
+        setFailedFiles(remaining);
+      }
+      if (!useAppStore.getState().result) {
+        setResult(data);
+        setPreviewUrl(getFileUrl(file));
+      }
+    },
+    [setBatchResults, setPreviewUrl, setResult],
+  );
+
+  const retryFailed = useCallback(async () => {
+    const failed = failedFilesRef.current;
+    const params = lastBatchParamsRef.current;
+    if (failed.length === 0 || !params) return;
+    const filesToRetry = failed.map((item) => item.file);
+    const ctrl = newAbortController();
+    timer.startTimer();
+    try {
+      const outcome = await runBatch(
+        filesToRetry,
+        params.categories,
+        params.useSam2,
+        params.sam2ScoreThreshold,
+        params.useSam3,
+        params.useVlm,
+        params.modelProvider,
+        params.extraState,
+        params.extraInstructions,
+        params.categoryInstructions,
+        params.promptTemplate,
+        params.sam3Text,
+        params.useSam3Seg,
+        params.sam3Threshold,
+        params.sam3MaskThreshold,
+        handleBatchItem,
+        ctrl.signal,
+        params.concurrency,
+        params.disableThinking,
+        params.yoloConfig,
+        recordFailure,
+      );
+      if (ctrl.signal.aborted) return;
+      applyFailures(outcome.failures);
+      queryClient.invalidateQueries({ queryKey: ["detections"] });
+      if (outcome.failures.length > 0) {
+        toast.error(t("detection.batchPartialFailed", { count: outcome.failures.length }), {
+          action: { label: t("common.retry"), onClick: () => retryActionRef.current() },
+        });
+      } else {
+        toast.success(t("detection.retrySuccess", { count: filesToRetry.length }));
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      const error = e instanceof Error ? e : new Error(String(e));
+      applyFailures(filesToRetry.map((file) => ({ file, error })));
+      toast.error(error.message || t("detection.detectFailed"));
+    } finally {
+      timer.stopTimer();
+    }
+  }, [
+    applyFailures,
+    handleBatchItem,
+    newAbortController,
+    queryClient,
+    recordFailure,
+    runBatch,
+    t,
+    timer,
+  ]);
+
+  useEffect(() => {
+    retryActionRef.current = () => {
+      void retryFailed();
+    };
+  }, [retryFailed]);
 
   // ── YOLO event listener ──────────────────────────
   useEffect(() => {
@@ -105,9 +275,17 @@ export function useDetectionProcess() {
     if (files.length === 0) return;
     if (useSam2) optimisticModelLoading("sam2");
     if (useVlm) optimisticModelLoading("vlm");
-    else if (!useSam3) optimisticModelLoading("jev");
+    if (detectionModel === "locate_anything") optimisticModelLoading("vlm");
+    else if (
+      detectionModel !== "modelscope" &&
+      detectionModel !== "yolo" &&
+      !useSam3
+    ) {
+      optimisticModelLoading("jev");
+    }
     timer.startTimer();
     batchFileMap.clear();
+    clearFailures();
     const ctrl = newAbortController();
     // Clear old result, show first new image immediately
     setResult(null);
@@ -179,35 +357,62 @@ export function useDetectionProcess() {
         return;
       }
 
-      if (categories.length === 0) return;
-      await runBatch(
-        files,
+      if (categories.length === 0 && detectionModel !== "yolo") return;
+      if (detectionModel === "yolo" && !yoloConfig?.jobId && !yoloConfig?.token) {
+        toast.error(t("yoloPrelabel.modelRequired"));
+        return;
+      }
+      const params: BatchRunParams = {
         categories,
         useSam2,
         sam2ScoreThreshold,
         useSam3,
         useVlm,
+        modelProvider: detectionModel,
         extraState,
         extraInstructions,
         categoryInstructions,
+        promptTemplate,
         sam3Text,
         useSam3Seg,
         sam3Threshold,
         sam3MaskThreshold,
-        (data, file, i) => {
-          batchFileMap.set(data.id, file);
-          setBatchResults((prev) => {
-            const exists = prev.some((p) => p.id === data.id);
-            return exists ? prev : [...prev, data];
-          });
-          if (i === 0) {
-            setResult(data);
-            setPreviewUrl(getFileUrl(file));
-          }
-        },
+        concurrency: annotationConcurrency,
+        disableThinking,
+        yoloConfig,
+      };
+      lastBatchParamsRef.current = params;
+      const outcome = await runBatch(
+        files,
+        params.categories,
+        params.useSam2,
+        params.sam2ScoreThreshold,
+        params.useSam3,
+        params.useVlm,
+        params.modelProvider,
+        params.extraState,
+        params.extraInstructions,
+        params.categoryInstructions,
+        params.promptTemplate,
+        params.sam3Text,
+        params.useSam3Seg,
+        params.sam3Threshold,
+        params.sam3MaskThreshold,
+        handleBatchItem,
         ctrl.signal,
+        params.concurrency,
+        params.disableThinking,
+        params.yoloConfig,
+        recordFailure,
       );
+      if (ctrl.signal.aborted) return;
+      applyFailures(outcome.failures);
       queryClient.invalidateQueries({ queryKey: ["detections"] });
+      if (outcome.failures.length > 0) {
+        toast.error(t("detection.batchPartialFailed", { count: outcome.failures.length }), {
+          action: { label: t("common.retry"), onClick: () => retryActionRef.current() },
+        });
+      }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       toast.error(e instanceof Error ? e.message : t("detection.detectFailed"));
@@ -222,17 +427,26 @@ export function useDetectionProcess() {
     sam2ScoreThreshold,
     useSam3,
     useVlm,
+    detectionModel,
     extraState,
     extraInstructions,
     categoryInstructions,
+    promptTemplate,
     sam3Text,
     useSam3Seg,
     sam3Threshold,
     sam3MaskThreshold,
+    annotationConcurrency,
+    disableThinking,
+    yoloConfig,
     validateModelSource,
     externalModelFile,
     selectedTrainedJobId,
     newAbortController,
+    applyFailures,
+    clearFailures,
+    handleBatchItem,
+    recordFailure,
     runValidation,
     runBatch,
     timer,
@@ -264,14 +478,17 @@ export function useDetectionProcess() {
         sam2ScoreThreshold,
         useSam3,
         useVlm,
+        modelProvider: detectionModel,
         extraState,
         extraInstructions,
         categoryInstructions,
+        promptTemplate,
         sam3Text,
         useSam3Seg,
         sam3Threshold,
         sam3MaskThreshold,
         signal: ctrl.signal,
+        yoloConfig,
       });
       if (data) batchFileMap.set(data.id, file);
       setResult(data);
@@ -289,13 +506,16 @@ export function useDetectionProcess() {
     sam2ScoreThreshold,
     useSam3,
     useVlm,
+    detectionModel,
     extraState,
     extraInstructions,
     categoryInstructions,
+    promptTemplate,
     sam3Text,
     useSam3Seg,
     sam3Threshold,
     sam3MaskThreshold,
+    yoloConfig,
     newAbortController,
     detectMut,
     timer,
@@ -316,6 +536,8 @@ export function useDetectionProcess() {
     handleDetect,
     handleReDetect,
     cancel,
+    failedFiles,
+    retryFailed,
     loading,
     isRedetecting: detectMut.isPending,
   };

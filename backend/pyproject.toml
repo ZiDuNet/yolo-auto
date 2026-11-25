@@ -1,7 +1,7 @@
 [project]
-name = "jev-autoyolo-backend"
+name = "chaoxi-foundry-backend"
 version = "1.5.16"
-description = "Backend API for Jev-AutoYOLO - Jev-powered auto-labeling and YOLO training platform"
+description = "Backend API for ChaoXi Foundry (潮汐·铸模) - Jev-powered auto-labeling and YOLO training platform"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",

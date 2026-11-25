@@ -34,6 +34,8 @@ class TrainingJob(Base):
         default="pending",
     )
     metrics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    metrics_history: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     model_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     onnx_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

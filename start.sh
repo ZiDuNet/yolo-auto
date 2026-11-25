@@ -47,7 +47,7 @@ trap cleanup EXIT INT TERM
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "  🚀 Jev-AutoYOLO 已启动"
+echo "  🚀 潮汐·铸模 (ChaoXi Foundry) 已启动"
 echo "  前端: http://localhost:$FRONTEND_PORT"
 echo "  后端: http://localhost:$BACKEND_PORT"
 echo "  API文档: http://localhost:$BACKEND_PORT/docs"

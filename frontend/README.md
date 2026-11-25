@@ -1,6 +1,6 @@
-# Jev-AutoYOLO Frontend
+# ChaoXi Foundry Frontend
 
-React + TypeScript + Vite frontend for the Jev-AutoYOLO auto-labeling and YOLO training workflow.
+React + TypeScript + Vite frontend for the ChaoXi Foundry (潮汐·铸模) auto-labeling and YOLO training workflow.
 
 ## Requirements
 

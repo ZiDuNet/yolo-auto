@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderOpen, Plus, ScanSearch, Trash2 } from "lucide-react";
+import { FolderOpen, Plus, ScanSearch, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { apiErrorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/formatDate";
 import { PageHeader } from "@/components/PageHeader";
+import { DatasetImportModal } from "@/components/DatasetImportModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +25,7 @@ export function ProjectsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [categories, setCategories] = useState("");
@@ -62,9 +64,14 @@ export function ProjectsPage() {
         title={t("projects.title")}
         subtitle={t("projects.subtitle")}
         extra={
-          <Button onClick={() => setOpen(true)}>
-            <Plus /> {t("projects.new")}
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
+              <Upload /> {t("projects.importDataset")}
+            </Button>
+            <Button onClick={() => setOpen(true)}>
+              <Plus /> {t("projects.new")}
+            </Button>
+          </div>
         }
       />
 
@@ -136,7 +143,14 @@ export function ProjectsPage() {
         <Empty
           title={t("projects.empty")}
           description={t("projects.emptyHint")}
-          action={<Button onClick={() => setOpen(true)}><Plus /> {t("projects.new")}</Button>}
+          action={(
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Upload /> {t("projects.importDataset")}
+              </Button>
+              <Button onClick={() => setOpen(true)}><Plus /> {t("projects.new")}</Button>
+            </div>
+          )}
         />
       )}
 
@@ -166,6 +180,12 @@ export function ProjectsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DatasetImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        defaultProjectId="__new__"
+      />
     </div>
   );
 }

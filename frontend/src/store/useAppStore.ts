@@ -29,6 +29,10 @@ interface AppState {
   setAppMode: (mode: "annotate" | "validate") => void;
   useVlm: boolean;
   setUseVlm: (v: boolean) => void;
+  detectionModel: "jev" | "vlm" | "locate_anything" | "modelscope" | "yolo";
+  setDetectionModel: (
+    model: "jev" | "vlm" | "locate_anything" | "modelscope" | "yolo",
+  ) => void;
   useSam2: boolean;
   setUseSam2: (v: boolean) => void;
   useSam3: boolean;
@@ -47,10 +51,16 @@ interface AppState {
   setExtraState: (v: string) => void;
   extraInstructions: string;
   setExtraInstructions: (v: string) => void;
+  promptTemplates: Record<string, string>;
+  setPromptTemplate: (flavor: string, value: string) => void;
   categoryInstructions: Record<string, string>;
   setCategoryInstructions: (
     value: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
   ) => void;
+  annotationConcurrency: number;
+  setAnnotationConcurrency: (v: number) => void;
+  disableThinking: boolean;
+  setDisableThinking: (v: boolean) => void;
 
   // Upload State
   inputMode: "image" | "video";
@@ -63,8 +73,8 @@ interface AppState {
   setCategories: (categories: string[]) => void;
 
   // Annotation State
-  canvasMode: "view" | "draw";
-  setCanvasMode: (mode: "view" | "draw") => void;
+  canvasMode: import("@/types").CanvasMode;
+  setCanvasMode: (mode: import("@/types").CanvasMode) => void;
   drawCategory: string;
   setDrawCategory: (cat: string) => void;
   hiddenIndices: Set<string>;
@@ -90,6 +100,20 @@ interface AppState {
   validateIou: number;
   setValidateIou: (iou: number) => void;
 
+  // YOLO Pre-annotation State
+  yoloModelSource: "trained" | "upload";
+  setYoloModelSource: (source: "trained" | "upload") => void;
+  yoloJobId: string | null;
+  setYoloJobId: (id: string | null) => void;
+  yoloToken: string | null;
+  setYoloToken: (token: string | null) => void;
+  yoloUploadedName: string | null;
+  setYoloUploadedName: (name: string | null) => void;
+  yoloConf: number;
+  setYoloConf: (conf: number) => void;
+  yoloIou: number;
+  setYoloIou: (iou: number) => void;
+
   // Shared Detection State
   result: import("@/types").Detection | null;
   setResult: (result: import("@/types").Detection | null) => void;
@@ -100,6 +124,16 @@ interface AppState {
   isTraining: boolean;
   setIsTraining: (v: boolean) => void;
 }
+
+const storedConcurrency = Number(
+  typeof window === "undefined" ? "" : window.localStorage.getItem("annotationConcurrency"),
+);
+const initialConcurrency = Number.isFinite(storedConcurrency) && storedConcurrency > 0
+  ? Math.min(8, Math.max(1, Math.round(storedConcurrency)))
+  : 2;
+const initialDisableThinking = typeof window === "undefined"
+  ? true
+  : window.localStorage.getItem("disableThinking") !== "0";
 
 export const useAppStore = create<AppState>((set) => ({
   // Project context
@@ -129,6 +163,8 @@ export const useAppStore = create<AppState>((set) => ({
   setAppMode: (mode) => set({ appMode: mode }),
   useVlm: false,
   setUseVlm: (useVlm) => set({ useVlm }),
+  detectionModel: "jev",
+  setDetectionModel: (detectionModel) => set({ detectionModel }),
   useSam2: false,
   setUseSam2: (useSam2) => set({ useSam2 }),
   useSam3: false,
@@ -147,12 +183,28 @@ export const useAppStore = create<AppState>((set) => ({
   setExtraState: (extraState) => set({ extraState }),
   extraInstructions: "",
   setExtraInstructions: (extraInstructions) => set({ extraInstructions }),
+  promptTemplates: {},
+  setPromptTemplate: (flavor, value) =>
+    set((state) => ({
+      promptTemplates: { ...state.promptTemplates, [flavor]: value },
+    })),
   categoryInstructions: {},
   setCategoryInstructions: (value) =>
     set((state) => ({
       categoryInstructions:
         typeof value === "function" ? value(state.categoryInstructions) : value,
     })),
+  annotationConcurrency: initialConcurrency,
+  setAnnotationConcurrency: (value) => {
+    const next = Math.min(8, Math.max(1, Math.round(value) || 1));
+    window.localStorage.setItem("annotationConcurrency", String(next));
+    set({ annotationConcurrency: next });
+  },
+  disableThinking: initialDisableThinking,
+  setDisableThinking: (value) => {
+    window.localStorage.setItem("disableThinking", value ? "1" : "0");
+    set({ disableThinking: value });
+  },
 
   // Upload State
   inputMode: "image",
@@ -197,6 +249,20 @@ export const useAppStore = create<AppState>((set) => ({
   setValidateConf: (validateConf) => set({ validateConf }),
   validateIou: 0.7,
   setValidateIou: (validateIou) => set({ validateIou }),
+
+  // YOLO Pre-annotation State
+  yoloModelSource: "trained",
+  setYoloModelSource: (yoloModelSource) => set({ yoloModelSource }),
+  yoloJobId: null,
+  setYoloJobId: (yoloJobId) => set({ yoloJobId }),
+  yoloToken: null,
+  setYoloToken: (yoloToken) => set({ yoloToken }),
+  yoloUploadedName: null,
+  setYoloUploadedName: (yoloUploadedName) => set({ yoloUploadedName }),
+  yoloConf: 0.25,
+  setYoloConf: (yoloConf) => set({ yoloConf }),
+  yoloIou: 0.45,
+  setYoloIou: (yoloIou) => set({ yoloIou }),
 
   // Shared Detection State
   result: null,

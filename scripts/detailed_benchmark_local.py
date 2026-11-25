@@ -11,7 +11,7 @@ import subprocess
 from PIL import Image
 
 CAT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "test_images", "cat")
-THUMB_DIR = os.path.join(tempfile.gettempdir(), "vlm_autoyolo_bench_thumb")
+THUMB_DIR = os.path.join(tempfile.gettempdir(), "chaoxi_foundry_bench_thumb")
 URL = "http://127.0.0.1:8000/api/v1/detect"
 ROUNDS = 4
 

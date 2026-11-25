@@ -28,6 +28,10 @@ def device_preference() -> str:
 
 
 def get_runtime_config() -> dict:
+    from .provider_store import get_active_config
+
+    provider = get_active_config()
+    provider_configured = provider.configured
     return {
         "annotationOnly": settings.annotation_only,
         "trainingEnabled": not settings.annotation_only,
@@ -39,9 +43,10 @@ def get_runtime_config() -> dict:
         "gpuAvailable": any(device != "cpu" for device in available_devices()),
         "rocm": is_rocm(),
         "gpuName": gpu_name(),
-        "jevProvider": settings.resolved_jev_provider,
-        "jevConfigured": settings.jev_configured,
-        "jevModel": settings.resolved_jev_model,
+        "jevProvider": provider.provider,
+        "jevConfigured": provider_configured,
+        "jevModel": provider.model,
+        "providerBaseUrl": provider.base_url,
     }
 
 

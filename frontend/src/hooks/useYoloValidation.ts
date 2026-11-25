@@ -75,6 +75,7 @@ export function useYoloValidation() {
           elapsedMs: null,
           filterMode: null,
           filterNmsIou: null,
+          isEmpty: false,
           createdAt: new Date().toISOString(),
           boxes: data.boxes.map((b: Record<string, unknown>, i: number) => ({
             id: `vb-${i}`,

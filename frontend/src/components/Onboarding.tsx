@@ -75,7 +75,7 @@ function MockApp({ navKey, title, subtitle, tabs, activeTab, children }: { navKe
   return (
     <div className="flex overflow-hidden rounded-xl border border-border bg-background shadow-sm">
       <aside data-mock-sidebar className="hidden w-28 shrink-0 border-r border-border bg-muted/30 p-2 opacity-70 sm:block">
-        <div className="px-1 text-[10px] font-semibold tracking-tight">AutoYOLO</div>
+        <div className="px-1 text-[10px] font-semibold tracking-tight">{t("brand.name")}</div>
         <div className="mt-2 grid gap-0.5">
           {MOCK_NAV.map((item) => {
             const Icon = item.icon;
@@ -258,7 +258,7 @@ function ClassicMock() {
   const { t } = useTranslation();
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-      <div className="flex items-center justify-between border-b border-border p-2"><div className="flex items-center gap-1.5 text-[10px] font-semibold"><BrandMark className="size-4" /> AutoYOLO · {t("project.classicWorkspace")}</div><Badge variant="muted">127.0.0.1:8001</Badge></div>
+      <div className="flex items-center justify-between border-b border-border p-2"><div className="flex items-center gap-1.5 text-[10px] font-semibold"><BrandMark className="size-4" /> {t("brand.name")} · {t("project.classicWorkspace")}</div><Badge variant="muted">127.0.0.1:8001</Badge></div>
       <div className="grid gap-2 p-2 sm:grid-cols-[110px_minmax(0,1fr)]">
         <div className="grid content-start gap-1"><Badge variant="secondary">JEV</Badge><div className="rounded border border-border p-1.5 text-[8px] text-muted-foreground">{t("deviceSelector.label")}: auto</div><div className="flex gap-1"><Badge variant="muted">helmet</Badge><Badge variant="muted">vest</Badge></div><Focus marker="1"><div className="rounded bg-primary px-2 py-1 text-center text-[9px] text-primary-foreground">{t("home.detectBtnImage")}</div></Focus><Dim><div className="rounded border border-border p-1 text-[8px]">History · 42</div></Dim><Dim><div className="rounded border border-border p-1 text-[8px]">YOLO Train</div></Dim></div>
         <div className="relative min-h-40 rounded-lg border border-border bg-muted/40"><div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,var(--muted),var(--background))]" /><div className="absolute left-[26%] top-[24%] h-[40%] w-[25%] rounded border-2 border-emerald-500" /><div className="absolute right-[20%] top-[34%] h-[26%] w-[22%] rounded border-2 border-amber-500" /></div>
@@ -303,7 +303,7 @@ export function Onboarding() {
         <div className="grid h-[82vh] max-h-[82vh] lg:grid-cols-[260px_minmax(0,1fr)]">
           <aside className="hidden overflow-y-auto border-r border-sidebar-border bg-sidebar p-4 text-sidebar-foreground lg:block">
             <div className="px-1">
-              <div className="text-[17px] font-semibold tracking-tight">AutoYOLO</div>
+              <div className="text-[17px] font-semibold tracking-tight">{t("brand.name")}</div>
               <div className="mt-1 text-[11px] leading-relaxed text-sidebar-foreground/55">{t("app.tagline")}</div>
               <div className="mt-4 text-[9px] font-semibold uppercase tracking-[0.16em] text-sidebar-foreground/45">{t("onboarding.badge")}</div>
             </div>
@@ -327,7 +327,7 @@ export function Onboarding() {
           </aside>
           <section className="flex min-h-0 min-w-0 flex-col">
             {current.key === "intro" ? (
-              <div className="flex items-center justify-between border-b border-border p-4 pr-12"><Badge variant="info">{t("onboarding.step", { current: step, total: STEPS.length - 1 })}</Badge><span className="text-xs text-muted-foreground lg:hidden">AutoYOLO</span></div>
+              <div className="flex items-center justify-between border-b border-border p-4 pr-12"><Badge variant="info">{t("onboarding.step", { current: step, total: STEPS.length - 1 })}</Badge><span className="text-xs text-muted-foreground lg:hidden">{t("brand.name")}</span></div>
             ) : (
               <div className="border-b border-border p-5 pr-12">
                 <div className="flex flex-wrap items-center gap-2"><Badge variant="info">{t("onboarding.step", { current: step, total: STEPS.length - 1 })}</Badge><span className="text-xs text-muted-foreground lg:hidden">{t(`onboarding.steps.${current.key}.title`)}</span></div>

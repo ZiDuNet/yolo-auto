@@ -8,6 +8,8 @@ interface UploadRequest {
   file: File;
   format: string;
   projectId?: string;
+  newProjectName?: string;
+  markReviewed?: boolean;
   uploadId?: string;
 }
 
@@ -42,7 +44,13 @@ async function uploadChunk(
   return false;
 }
 
-async function doUpload(file: File, format: string, projectId?: string) {
+async function doUpload(
+  file: File,
+  format: string,
+  projectId?: string,
+  newProjectName?: string,
+  markReviewed?: boolean,
+) {
   _cancelled = false;
 
   // 1. Init or resume upload session
@@ -55,6 +63,8 @@ async function doUpload(file: File, format: string, projectId?: string) {
       chunkSize: CHUNK_SIZE,
       format,
       projectId,
+      newProjectName,
+      markReviewed,
     }),
   });
 
@@ -111,7 +121,7 @@ type WorkerMessage =
 self.onmessage = (e: MessageEvent<WorkerMessage>) => {
   const msg = e.data;
   if (msg.type === "upload") {
-    doUpload(msg.file, msg.format, msg.projectId);
+    doUpload(msg.file, msg.format, msg.projectId, msg.newProjectName, msg.markReviewed);
   } else if (msg.type === "cancel") {
     _cancelled = true;
   }

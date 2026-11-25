@@ -82,6 +82,8 @@ export const CandidateListItem = memo(
               className={`rounded px-1 py-0.5 text-[10px] font-medium flex-shrink-0 ${
                 det.modelType === "sam3"
                   ? "bg-violet-100 text-violet-700"
+                  : det.modelType === "yolo"
+                    ? "bg-cyan-100 text-cyan-700"
                   : det.modelType?.startsWith("jev")
                     ? "bg-emerald-100 text-emerald-700"
                     : det.modelType === "vlm+sam2"
@@ -91,6 +93,8 @@ export const CandidateListItem = memo(
             >
               {det.modelType === "sam3"
                 ? "SAM3"
+                : det.modelType === "yolo"
+                  ? "YOLO"
                 : det.modelType?.startsWith("jev")
                   ? det.modelType === "jev+sam3"
                     ? "JEV+SAM3"

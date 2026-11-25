@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test.describe("Home page", () => {
   test("renders sidebar with model selector", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator("text=Jev-AutoYOLO")).toBeVisible();
+    await expect(page.getByText(/ChaoXi Foundry|潮汐·铸模/).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Jev" })).toBeVisible();
     await expect(page.getByText("SAM3")).toBeVisible();
   });

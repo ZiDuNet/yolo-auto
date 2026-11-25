@@ -99,7 +99,7 @@ export function DatasetsPanel({ projectId, showProjectFilter = false }: { projec
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => detections.refetch()}><RefreshCw /> {t("common.refresh")}</Button>
-          {activeProject ? <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload /> {t("datasets.import")}</Button> : null}
+          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload /> {t("datasets.import")}</Button>
           <Button size="sm" disabled={exportMutation.isPending || !items.length} onClick={() => exportMutation.mutate(selectedTags.size ? { format: "yolo-seg", ids: items.map((item) => item.id) } : { format: "yolo-seg" })}><FolderArchive /> {t("datasets.exportAll")}</Button>
         </div>
       </div>
@@ -176,6 +176,8 @@ export function DatasetsPanel({ projectId, showProjectFilter = false }: { projec
               {[
                 ["yolo", "YOLO"],
                 ["yolo-seg", t("datasets.yoloSeg")],
+                ["yolo-obb", "YOLO OBB"],
+                ["yolo-pose", "YOLO Pose"],
                 ["coco", "COCO"],
                 ["voc", "Pascal VOC"],
                 ["createml", "CreateML"],
@@ -189,7 +191,11 @@ export function DatasetsPanel({ projectId, showProjectFilter = false }: { projec
         </div>
       </div>
 
-      <DatasetImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <DatasetImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        defaultProjectId={activeProject || undefined}
+      />
     </div>
   );
 }

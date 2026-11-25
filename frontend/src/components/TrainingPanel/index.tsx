@@ -33,6 +33,10 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
   const [batch, setBatch] = useState(DEFAULT_BATCH);
   const [splitPreset, setSplitPreset] = useState("70/20/10");
   const [taskType, setTaskType] = useState("detect");
+  const [framework, setFramework] = useState("ultralytics");
+  const [excludeEmpty, setExcludeEmpty] = useState(false);
+  const [dfineVariant, setDfineVariant] = useState("dfine_s");
+  const isDfine = framework === "dfine";
 
   const splitPresets: Record<string, { train: number; val: number }> = {
     "70 / 20 / 10": { train: 0.7, val: 0.2 },
@@ -119,13 +123,14 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
     trainMut.mutate({
       projectId: projectId ?? undefined,
       detectionIds: [...selected],
-      modelVariant: currentVariant,
       epochs,
       imgsz,
       batch,
       trainRatio: p.train,
       valRatio: p.val,
-      taskType,
+      taskType: isDfine ? "detect" : taskType,
+      framework,
+      modelVariant: isDfine ? dfineVariant : currentVariant,
     });
   };
 
@@ -135,7 +140,7 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
       return;
     }
     try {
-      const blob = await exportBatch([...selected], format);
+      const blob = await exportBatch([...selected], format, { excludeEmpty });
       downloadBlob(blob, `${label}_dataset.zip`);
       toast.success(t("trainingPanel.datasetDownloaded"));
     } catch {
@@ -145,7 +150,7 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
 
   const handleDownloadAllYoloSeg = async () => {
     try {
-      const blob = await exportAll("yolo-seg", projectId ?? undefined);
+      const blob = await exportAll("yolo-seg", projectId ?? undefined, { excludeEmpty });
       downloadBlob(blob, "YOLO_Seg_all_dataset.zip");
       toast.success(t("trainingPanel.datasetDownloaded"));
     } catch {
@@ -231,6 +236,17 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
         </span>
         <div className="flex items-center gap-2">
           {total > 0 && (
+            <label className="flex items-center gap-1 text-xs text-gray-500">
+              <input
+                type="checkbox"
+                checked={excludeEmpty}
+                onChange={(event) => setExcludeEmpty(event.target.checked)}
+                className="h-3 w-3 rounded"
+              />
+              {t("trainingPanel.excludeEmpty")}
+            </label>
+          )}
+          {total > 0 && (
             <button
               type="button"
               onClick={handleDownloadAllYoloSeg}
@@ -250,6 +266,8 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
                 {[
                   ["yolo", "YOLO (.txt)"],
                   ["yolo-seg", "YOLO Segmentation"],
+                  ["yolo-obb", "YOLO OBB"],
+                  ["yolo-pose", "YOLO Pose"],
                   ["coco", "COCO (.json)"],
                   ["voc", "Pascal VOC (.xml)"],
                   ["createml", "CreateML (.json)"],
@@ -260,6 +278,8 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
                       const labels: Record<string, string> = {
                         yolo: "YOLO",
                         "yolo-seg": "YOLO_Seg",
+                        "yolo-obb": "YOLO_OBB",
+                        "yolo-pose": "YOLO_Pose",
                         coco: "COCO",
                         voc: "VOC",
                         createml: "CreateML",
@@ -322,20 +342,45 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
 
       {/* Training params */}
       <div className="grid grid-cols-2 gap-3 training-params">
-        <div>
-          <label className="text-xs mb-1 block text-xs text-muted-foreground">{t("trainingPanel.series")}</label>
-          <Select value={series} onChange={(event) => setSeries(event.target.value)} className="w-full">
-            {Object.entries(seriesOptions).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
-          </Select>
-        </div>
-        <div>
+        <div className="col-span-2">
           <label className="text-xs mb-1 block text-xs text-muted-foreground">
-            {t("trainingPanel.specification")}
+            {t("trainingPanel.framework")}
           </label>
-          <Select value={currentVariant} onChange={(event) => setVariant(event.target.value)} className="w-full">
-            {Object.entries(variantOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          <Select value={framework} onChange={(event) => setFramework(event.target.value)} className="w-full">
+            <option value="ultralytics">{t("trainingPanel.frameworkYolo")}</option>
+            <option value="dfine">{t("trainingPanel.frameworkDfine")}</option>
           </Select>
         </div>
+        {!isDfine && (
+          <>
+            <div>
+              <label className="text-xs mb-1 block text-xs text-muted-foreground">{t("trainingPanel.series")}</label>
+              <Select value={series} onChange={(event) => setSeries(event.target.value)} className="w-full">
+                {Object.entries(seriesOptions).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+              </Select>
+            </div>
+            <div>
+              <label className="text-xs mb-1 block text-xs text-muted-foreground">
+                {t("trainingPanel.specification")}
+              </label>
+              <Select value={currentVariant} onChange={(event) => setVariant(event.target.value)} className="w-full">
+                {Object.entries(variantOptions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </Select>
+            </div>
+          </>
+        )}
+        {isDfine && (
+          <div className="col-span-2">
+            <label className="text-xs mb-1 block text-xs text-muted-foreground">
+              {t("trainingPanel.dfineSize")}
+            </label>
+            <Select value={dfineVariant} onChange={(event) => setDfineVariant(event.target.value)} className="w-full">
+              {["dfine_n", "dfine_s", "dfine_m", "dfine_l", "dfine_x"].map((key) => (
+                <option key={key} value={key}>{key}</option>
+              ))}
+            </Select>
+          </div>
+        )}
         <div>
           <label className="text-xs mb-1 block text-xs text-muted-foreground">{t("trainingPanel.epochs")}</label>
           <Input type="number" min={1} max={9999} value={epochs} onChange={(event) => setEpochs(Number(event.target.value) || DEFAULT_EPOCHS)} className="w-full" />
@@ -360,13 +405,34 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
         </div>
         <div className="col-span-2">
           <label className="text-xs mb-1 block text-xs text-muted-foreground">{t("trainingPanel.taskType")}</label>
-          <Select value={taskType} onChange={(event) => setTaskType(event.target.value)} className="w-full">
+          <Select
+            value={isDfine ? "detect" : taskType}
+            onChange={(event) => setTaskType(event.target.value)}
+            className="w-full"
+            disabled={isDfine}
+          >
             <option value="detect">{t("trainingPanel.taskDetect")}</option>
             <option value="segment">{t("trainingPanel.taskSegment")}</option>
-            <option value="classify" disabled>{t("trainingPanel.taskClassify")}</option>
-            <option value="pose" disabled>{t("trainingPanel.taskPose")}</option>
-            <option value="obb" disabled>{t("trainingPanel.taskObb")}</option>
+            <option value="classify">{t("trainingPanel.taskClassify")}</option>
+            <option value="pose">{t("trainingPanel.taskPose")}</option>
+            <option value="obb">{t("trainingPanel.taskObb")}</option>
+            <option value="reid">{t("trainingPanel.taskReid")}</option>
           </Select>
+          {!isDfine && taskType === "pose" && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("trainingPanel.poseHint")}
+            </p>
+          )}
+          {!isDfine && taskType === "obb" && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("trainingPanel.obbHint")}
+            </p>
+          )}
+          {!isDfine && taskType === "reid" && (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {t("trainingPanel.reidHint")}
+            </p>
+          )}
         </div>
       </div>
 
@@ -382,7 +448,10 @@ export function TrainingPanel({ detections, total, hasNextPage, isFetchingNextPa
           ? t("trainingPanel.starting")
           : isTraining
             ? t("trainingPanel.addToQueue", { count: selectedCount })
-            : t("trainingPanel.startTrainCount", { count: selectedCount })}
+            : t("trainingPanel.startTrainCount", {
+                count: selectedCount,
+                trainer: isDfine ? "D-FINE" : "YOLO",
+              })}
       </Button>
 
       {/* Job history */}

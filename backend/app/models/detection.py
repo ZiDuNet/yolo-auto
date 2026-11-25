@@ -4,7 +4,20 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..core.database import Base
@@ -16,6 +29,7 @@ class ModelType(enum.StrEnum):
     jev_sam3 = "jev+sam3"
     vlm = "vlm"
     vlm_sam2 = "vlm+sam2"
+    yolo = "yolo"
     sam3 = "sam3"
 
 
@@ -67,6 +81,13 @@ class Detection(Base):
         Enum(ReviewStatus),
         default=ReviewStatus.pending,
     )
+    is_empty: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
+        nullable=False,
+    )
+    empty_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -83,6 +104,7 @@ class Detection(Base):
         Index("ix_detections_status", "status"),
         Index("ix_detections_project_id", "project_id"),
         Index("ix_detections_review_status", "review_status"),
+        Index("ix_detections_is_empty", "is_empty"),
     )
 
 
@@ -106,6 +128,10 @@ class DetectionBox(Base):
     y2: Mapped[int] = mapped_column(Integer, nullable=False)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     mask_polygon: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # OBB: rotation in degrees around the box centre; bbox stays the unrotated extent.
+    angle: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Pose: [[x, y, v], ...] in image pixels; v = 0 missing / 1 occluded / 2 visible.
+    keypoints: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

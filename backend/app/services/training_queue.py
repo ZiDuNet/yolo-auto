@@ -47,6 +47,7 @@ def _run_training_in_subprocess(
     train_ratio: float,
     val_ratio: float,
     task_type: str,
+    options: dict | None = None,
 ) -> None:
     """Entry point for the training subprocess."""
     from .trainer import run_training_safe
@@ -61,6 +62,7 @@ def _run_training_in_subprocess(
         train_ratio,
         val_ratio,
         task_type,
+        options,
     )
 
 
@@ -96,10 +98,29 @@ def _worker_loop() -> None:
                 train_ratio = job.train_ratio
                 val_ratio = job.val_ratio
                 task_type = job.task_type
+                options = dict(job.options or {})
 
                 _running_job_id = job_id
             finally:
                 db.close()
+
+        db = SessionLocal()
+        try:
+            job = db.query(TrainingJob).filter(TrainingJob.id == _as_uuid(job_id)).first()
+            if job is not None:
+                from .trainer import sync_unified_job
+
+                with contextlib.suppress(Exception):
+                    sync_unified_job(
+                        db,
+                        job,
+                        status="running",
+                        progress=0,
+                        message="训练中",
+                        stage="train",
+                    )
+        finally:
+            db.close()
 
         logger.info("Starting training job %s (%s, %d epochs)", job_id, model_variant, epochs)
 
@@ -116,6 +137,7 @@ def _worker_loop() -> None:
                 train_ratio,
                 val_ratio,
                 task_type,
+                options,
             ),
             name=f"train-{job_id[:8]}",
             # Ultralytics DataLoader creates worker processes; a daemonic
@@ -138,6 +160,16 @@ def _worker_loop() -> None:
                 if job and job.status == "running":
                     job.status = "cancelled"
                     db.commit()
+                    from .trainer import sync_unified_job
+
+                    with contextlib.suppress(Exception):
+                        sync_unified_job(
+                            db,
+                            job,
+                            status="canceled",
+                            message="已取消",
+                            stage="canceled",
+                        )
             finally:
                 db.close()
 
@@ -186,6 +218,16 @@ def cancel_job(job_id: str) -> bool:
             if job and job.status in ("pending", "running"):
                 job.status = "cancelled"
                 db.commit()
+                from .trainer import sync_unified_job
+
+                with contextlib.suppress(Exception):
+                    sync_unified_job(
+                        db,
+                        job,
+                        status="canceled",
+                        message="已取消",
+                        stage="canceled",
+                    )
         finally:
             db.close()
 
@@ -200,6 +242,16 @@ def cancel_job(job_id: str) -> bool:
         if job and job.status == "pending":
             job.status = "cancelled"
             db.commit()
+            from .trainer import sync_unified_job
+
+            with contextlib.suppress(Exception):
+                sync_unified_job(
+                    db,
+                    job,
+                    status="canceled",
+                    message="已取消",
+                    stage="canceled",
+                )
             return True
         return False
     finally:

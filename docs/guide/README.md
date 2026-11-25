@@ -1,6 +1,6 @@
-# Jev-AutoYOLO 用户指南
+# 潮汐·铸模（ChaoXi Foundry）用户指南
 
-欢迎使用 Jev-AutoYOLO！本指南将帮助你快速上手并充分利用这个端到端的目标检测自动标注与训练平台。
+欢迎使用潮汐·铸模（ChaoXi Foundry）！本指南将帮助你快速上手并充分利用这个端到端的目标检测自动标注与训练平台。
 
 > **Jev API Key：** 获取与设置方式见 [配置 Jev API Key](./getting-started.md#配置-jev-api-key)。
 
@@ -9,6 +9,7 @@
 - [快速开始](./getting-started.md) - 从安装到第一个检测结果的完整流程
 - [标注最佳实践](./annotation-tips.md) - Jev 预标注和人工修正的技巧与经验
 - [训练参数调优](./training-guide.md) - YOLO 训练参数选择与数据集准备指南
+- [Linux 部署](../deployment.md) - Docker Compose / systemd / nginx / 备份与升级
 
 ## 系统要求
 

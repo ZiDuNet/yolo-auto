@@ -5,17 +5,21 @@ import logging
 import shutil
 import uuid
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import Field, field_validator
 from sqlalchemy.orm import Session
 
 from ...core.config import settings
 from ...core.database import get_db
 from ...core.exceptions import NotFoundError
 from ...repositories.video import VideoRepository
-from ...schemas.common import APIResponse
+from ...schemas.common import APIResponse, BaseSchema
+from ...schemas.job import JobOut
 from ...schemas.video import ExtractKeyframesIn, VideoOut
+from ...services import jobs as job_service
 from ...services import video_service
 from ...services.projects import resolve_project_id
 
@@ -38,6 +42,40 @@ def _save_video_file(file: UploadFile) -> tuple[str, str, str]:
 
 
 ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+
+
+class AutoLabelIn(BaseSchema):
+    project_id: str | None = None
+    categories: list[str] = Field(..., min_length=1)
+    strategy: Literal["interval", "scene", "motion"] = "interval"
+    interval_seconds: float = Field(2.0, gt=0, le=3600)
+    max_frames: int = Field(200, ge=1, le=1000)
+    provider: str = ""
+    prompt_template: str = ""
+    sam3_text: str = ""
+    use_sam2: bool = False
+    use_sam3: bool = False
+    use_vlm: bool = False
+    threshold: float | None = Field(None, ge=0)
+
+    @field_validator("categories")
+    @classmethod
+    def _clean_categories(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value if item.strip()]
+        if not cleaned:
+            raise ValueError("请至少提供一个类别")
+        return cleaned
+
+
+class RtspProbeIn(BaseSchema):
+    url: str = Field(..., min_length=1)
+
+
+class RtspCaptureIn(BaseSchema):
+    url: str = Field(..., min_length=1)
+    count: int = Field(10, ge=1, le=video_service.MAX_RTSP_FRAMES)
+    interval_seconds: float = Field(1.0, ge=0, le=3600)
+    project_id: str | None = None
 
 
 @router.post("/videos/upload", status_code=201)
@@ -187,6 +225,96 @@ def get_keyframe_image(
             return FileResponse(str(path))
 
     raise NotFoundError("KeyFrame", keyframe_id)
+
+
+@router.post("/videos/{video_id}/auto-label", response_model=APIResponse)
+def auto_label_video(
+    video_id: UUID,
+    body: AutoLabelIn,
+    repo: VideoRepository = Depends(_get_video_repo),
+) -> APIResponse:
+    """Run whole-video auto-labelling as a cancellable background job."""
+    video = repo.get_video(video_id)
+    if not video:
+        raise NotFoundError("Video", video_id)
+
+    try:
+        project_uuid = (
+            resolve_project_id(repo.db, body.project_id) if body.project_id else video.project_id
+        )
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+    params = {
+        "videoId": str(video.id),
+        "projectId": str(project_uuid) if project_uuid else None,
+        "categories": body.categories,
+        "strategy": body.strategy,
+        "intervalSeconds": body.interval_seconds,
+        "maxFrames": body.max_frames,
+        "provider": body.provider,
+        "promptTemplate": body.prompt_template,
+        "sam3Text": body.sam3_text,
+        "useSam2": body.use_sam2,
+        "useSam3": body.use_sam3,
+        "useVlm": body.use_vlm,
+        "threshold": body.threshold,
+    }
+    job = job_service.create_job(
+        repo.db,
+        kind="video_autolabel",
+        title=f"视频自动标注: {video.file_name}",
+        params=params,
+        project_id=project_uuid,
+    )
+    job_service.run_async(job.id)
+    return APIResponse(data=JobOut.model_validate(job))
+
+
+@router.post("/videos/rtsp/probe", response_model=APIResponse)
+def probe_rtsp_stream(body: RtspProbeIn) -> APIResponse:
+    """Probe an RTSP/RTMP/HTTP(S) stream without persisting anything."""
+    try:
+        data = video_service.probe_stream(body.url)
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - surface backend/codec errors to the caller
+        logger.exception("RTSP probe failed")
+        raise HTTPException(400, detail=f"视频流探测失败: {exc}") from exc
+    return APIResponse(data=data)
+
+
+@router.post("/videos/rtsp/capture", response_model=APIResponse)
+def capture_rtsp_stream(
+    body: RtspCaptureIn,
+    repo: VideoRepository = Depends(_get_video_repo),
+) -> APIResponse:
+    """Capture a bounded number of still frames into image artifacts.
+
+    This is scheduled snapshot capture, not a persistent 24x7 stream consumer.
+    Frames are stored as artifacts rather than adding rows to the video library.
+    """
+    try:
+        video_service.validate_stream_url(body.url)
+        project_uuid = resolve_project_id(repo.db, body.project_id) if body.project_id else None
+    except ValueError as exc:
+        raise HTTPException(400, detail=str(exc)) from exc
+
+    params = {
+        "url": body.url,
+        "count": body.count,
+        "intervalSeconds": body.interval_seconds,
+        "projectId": str(project_uuid) if project_uuid else None,
+    }
+    job = job_service.create_job(
+        repo.db,
+        kind="rtsp_capture",
+        title="RTSP 定时抓帧",
+        params=params,
+        project_id=project_uuid,
+    )
+    job_service.run_async(job.id)
+    return APIResponse(data=JobOut.model_validate(job))
 
 
 @router.post("/videos/{video_id}/delete", status_code=204)

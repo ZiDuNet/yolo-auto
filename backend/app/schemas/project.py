@@ -20,6 +20,16 @@ class ProjectUpdate(BaseSchema):
     categories: list[str] | None = None
 
 
+class CategoryRenameIn(BaseSchema):
+    from_name: str
+    to_name: str
+
+
+class CategoryMergeIn(BaseSchema):
+    from_names: list[str] = Field(default_factory=list)
+    to_name: str
+
+
 class ProjectOut(BaseSchema):
     id: str
     name: str

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { HoverPopover, Modal, Popconfirm } from "@/components/ui/ant-compat";
 import { useAppStore } from "@/store/useAppStore";
 import { StatusBadge } from "../StatusBadge";
+import { ReidSearchModal } from "../ReidSearchModal";
 
 export function TrainingJobItem({ job }: { job: TrainingJob }) {
   const { t, i18n } = useTranslation();
@@ -10,6 +11,7 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
   const qc = useQueryClient();
   const [cancelling, setCancelling] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
+  const [reidOpen, setReidOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -19,6 +21,7 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
     loss: number;
     mAP50?: number;
     mAP50_95?: number;
+    top1?: number;
   } | null>(null);
 
   useEffect(() => {
@@ -119,7 +122,11 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
               </div>
               <div className="flex justify-between text-gray-400">
                 <span>Loss: {progress.loss.toFixed(3)}</span>
-                {progress.mAP50 != null && <span>mAP50: {progress.mAP50.toFixed(3)}</span>}
+                {progress.top1 != null ? (
+                  <span>Top-1: {(progress.top1 * 100).toFixed(1)}%</span>
+                ) : (
+                  progress.mAP50 != null && <span>mAP50: {progress.mAP50.toFixed(3)}</span>
+                )}
               </div>
             </div>
           ) : (
@@ -174,6 +181,26 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
       {(job.status === "completed" || job.status === "failed") && (
         <>
           {job.status === "completed" && job.metrics && (
+            job.metrics.top1 != null ? (
+              <div className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5 text-[11px]">
+                <span className="text-gray-400">Top-1</span>
+                <span className="text-gray-400">Top-5</span>
+                <span className="text-gray-400">{t("trainingPanel.classes")}</span>
+                <span className="font-medium">
+                  {((job.metrics.top1 as number) * 100).toFixed(1)}%
+                </span>
+                <span className="font-medium">
+                  {job.metrics.top5 != null
+                    ? `${((job.metrics.top5 as number) * 100).toFixed(1)}%`
+                    : "-"}
+                </span>
+                <span className="font-medium">{String(job.metrics.num_classes ?? "-")}</span>
+                <span className="text-gray-400">{t("trainingPanel.samples")}</span>
+                <span className="col-span-2 font-medium">
+                  {String(job.metrics.num_samples ?? "-")}
+                </span>
+              </div>
+            ) : (
             <div className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5 text-[11px]">
               <span className="text-gray-400">mAP50</span>
               <span className="text-gray-400">mAP50-95</span>
@@ -226,6 +253,7 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
                 })()}
               </span>
             </div>
+            )
           )}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             {job.status === "completed" && (
@@ -244,23 +272,35 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
                 >
                   {t("trainingPanel.dataset")}
                 </a>
-                <a
-                  href={downloadOnnxUrl(job.id)}
-                  className="text-primary-600 hover:underline font-medium"
-                >
-                  ONNX
-                </a>
-                <button
-                  onClick={() => {
-                    const projectId = job.projectId || useAppStore.getState().currentProjectId;
-                    navigate(projectId
-                      ? `/projects/${projectId}?tab=validation&validateJob=${job.id}`
-                      : "/models");
-                  }}
-                  className="text-green-600 hover:underline font-medium"
-                >
-                  {t("common.validate")}
-                </button>
+                {(job.framework !== "dfine" || job.onnxPath) && (
+                  <a
+                    href={downloadOnnxUrl(job.id)}
+                    className="text-primary-600 hover:underline font-medium"
+                  >
+                    ONNX
+                  </a>
+                )}
+                {job.framework !== "dfine" && job.taskType !== "classify" && job.taskType !== "reid" && (
+                  <button
+                    onClick={() => {
+                      const projectId = job.projectId || useAppStore.getState().currentProjectId;
+                      navigate(projectId
+                        ? `/projects/${projectId}?tab=validation&validateJob=${job.id}`
+                        : "/models");
+                    }}
+                    className="text-green-600 hover:underline font-medium"
+                  >
+                    {t("common.validate")}
+                  </button>
+                )}
+                {job.taskType === "reid" && (
+                  <button
+                    onClick={() => setReidOpen(true)}
+                    className="text-purple-600 hover:underline font-medium"
+                  >
+                    {t("reid.open")}
+                  </button>
+                )}
                 <button
                   onClick={async () => {
                     try {
@@ -318,6 +358,7 @@ export function TrainingJobItem({ job }: { job: TrainingJob }) {
               className="w-full"
             />
           </Modal>
+          <ReidSearchModal job={job} open={reidOpen} onClose={() => setReidOpen(false)} />
         </>
       )}
 

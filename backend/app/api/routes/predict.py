@@ -23,6 +23,7 @@ from ...models.train import TrainingJob
 from ...models.video import Video
 from ...schemas.common import APIResponse
 from ...services.frame_utils import draw_frame, predict_frame
+from ...services.reid_service import search_gallery
 from ...services.trainer import predict_trained_model
 from ...services.video_service import _ffprobe
 
@@ -35,8 +36,71 @@ _external_models_dir = Path(__file__).resolve().parent.parent.parent.parent / "e
 _external_models_dir.mkdir(exist_ok=True)
 
 
+def _box_to_camel(box: dict) -> dict:
+    item = {
+        "className": box["class_name"],
+        "confidence": box.get("confidence"),
+        "x1": box["x1"],
+        "y1": box["y1"],
+        "x2": box["x2"],
+        "y2": box["y2"],
+    }
+    if box.get("angle") is not None:
+        item["angle"] = box["angle"]
+    if box.get("keypoints"):
+        item["keypoints"] = box["keypoints"]
+    return item
+
+
 def _token_path(token: str) -> Path:
     return _external_models_dir / f"{token}.pt"
+
+
+@router.post("/jobs/{job_id}/reid-search")
+async def reid_search(
+    job_id: UUID,
+    query: UploadFile = File(...),
+    gallery: list[UploadFile] = File(...),
+    top_k: int = Form(10),
+    db: Session = Depends(get_db),
+):
+    """Compare a query crop against gallery crops with a trained ReID model."""
+    job = db.query(TrainingJob).filter(TrainingJob.id == job_id).first()
+    if not job or not job.model_path:
+        raise HTTPException(404, "Trained ReID model not found")
+    if job.task_type != "reid":
+        raise HTTPException(400, "该模型不是 ReID 任务")
+    if not Path(job.model_path).exists():
+        raise HTTPException(404, "Model file not found on disk")
+    if not gallery:
+        raise HTTPException(400, "请至少上传一张底库图片")
+    if len(gallery) > 500:
+        raise HTTPException(400, "底库图片最多 500 张")
+
+    try:
+        query_image = Image.open(io.BytesIO(await query.read())).convert("RGB")
+        gallery_items = []
+        for index, file in enumerate(gallery):
+            image = Image.open(io.BytesIO(await file.read())).convert("RGB")
+            gallery_items.append((file.filename or f"gallery_{index}", image))
+    except Exception as exc:
+        raise HTTPException(400, "无法读取上传的图片") from exc
+
+    try:
+        result = await asyncio.to_thread(
+            search_gallery,
+            job.model_path,
+            query_image,
+            gallery_items,
+            top_k=max(1, min(top_k, len(gallery_items))),
+            device=settings.resolved_device,
+        )
+    except Exception as exc:
+        raise HTTPException(500, f"ReID 检索失败: {exc}") from exc
+    finally:
+        get_memory_manager().full_cleanup()
+
+    return APIResponse(data=result)
 
 
 @router.post("/upload-model")
@@ -72,6 +136,11 @@ async def predict_with_model(
         raise HTTPException(400, "Training not completed yet")
     if not Path(job.model_path).exists():
         raise HTTPException(404, "Model file not found on disk")
+    if job.task_type in ("classify", "reid"):
+        raise HTTPException(
+            400,
+            "分类/ReID 模型不支持检测式验证；请在训练任务中查看 Top-1 / Top-5 指标",
+        )
 
     img_bytes = await file.read()
     try:
@@ -92,17 +161,7 @@ async def predict_with_model(
     if job.metrics and isinstance(job.metrics, dict):
         class_map = job.metrics.get("class_map", {})
 
-    boxes_camel = [
-        {
-            "className": b["class_name"],
-            "confidence": b["confidence"],
-            "x1": b["x1"],
-            "y1": b["y1"],
-            "x2": b["x2"],
-            "y2": b["y2"],
-        }
-        for b in result["boxes"]
-    ]
+    boxes_camel = [_box_to_camel(b) for b in result["boxes"]]
     return APIResponse(
         data={
             "imageWidth": result["image_width"],
@@ -267,6 +326,11 @@ async def validate_mjpeg(
         raise HTTPException(400, "Training not completed")
     if not Path(job.model_path).exists():
         raise HTTPException(404, "Model file not found on disk")
+    if job.task_type in ("classify", "reid"):
+        raise HTTPException(
+            400,
+            "分类/ReID 模型不支持视频检测式验证；请在训练任务中查看 Top-1 / Top-5 指标",
+        )
 
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
@@ -419,17 +483,7 @@ async def predict_video_stream(
                 )
 
                 timestamp = round(frame_num / fps, 3) if fps > 0 else frame_num
-                boxes_camel = [
-                    {
-                        "className": b["class_name"],
-                        "confidence": b["confidence"],
-                        "x1": b["x1"],
-                        "y1": b["y1"],
-                        "x2": b["x2"],
-                        "y2": b["y2"],
-                    }
-                    for b in result["boxes"]
-                ]
+                boxes_camel = [_box_to_camel(b) for b in result["boxes"]]
 
                 event_data = {
                     "frame": frame_num,
@@ -538,17 +592,7 @@ def predict_video(
                 iou=iou,
             )
 
-            boxes_camel = [
-                {
-                    "className": b["class_name"],
-                    "confidence": b["confidence"],
-                    "x1": b["x1"],
-                    "y1": b["y1"],
-                    "x2": b["x2"],
-                    "y2": b["y2"],
-                }
-                for b in r["boxes"]
-            ]
+            boxes_camel = [_box_to_camel(b) for b in r["boxes"]]
             results.append(
                 {
                     "frameNumber": frame_num,

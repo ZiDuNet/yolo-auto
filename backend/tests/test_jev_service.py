@@ -13,6 +13,47 @@ from PIL import Image
 from app.core.config import settings
 from app.core.exceptions import InferenceError
 from app.services import jev_service, vlm_provider
+from app.services.provider_store import ProviderProfile
+
+
+@pytest.fixture(autouse=True)
+def _pin_jev_active_provider(monkeypatch):
+    """Keep legacy provider fallback tests hermetic.
+
+    ``detect_with_provider`` without an explicit provider resolves the active
+    profile from the local settings database. Pin it to Jev so these tests do
+    not depend on whatever provider the developer has configured.
+    """
+
+    def _profile():
+        return ProviderProfile(
+            provider="typesafe",
+            base_url="https://api.typesafe.test",
+            api_key="test-key",
+            model="jev-test",
+            mode="api",
+            is_active=True,
+        )
+
+    monkeypatch.setattr(vlm_provider, "get_active_config", _profile)
+    monkeypatch.setattr(vlm_provider, "apply_active_to_settings", _profile)
+    monkeypatch.setattr(settings, "typesafe_api_key", "test-key")
+
+    # The local fallback path also reads the persisted LocateAnything profile.
+    real_get_profile = vlm_provider.get_profile
+
+    def _get_profile(provider: str):
+        if provider == "locate_anything":
+            return ProviderProfile(
+                provider="locate_anything",
+                base_url="",
+                api_key="",
+                model="LocateAnything-3B",
+                mode="local",
+            )
+        return real_get_profile(provider)
+
+    monkeypatch.setattr(vlm_provider, "get_profile", _get_profile)
 
 
 class FakeTransport:
@@ -128,8 +169,11 @@ def test_mark_fallback_reports_local_mode(monkeypatch):
 
 def test_image_asset_uses_pil_adapter():
     asset = jev_service._image_asset(Image.new("RGB", (10, 10), "white"))
-    assert type(asset).__name__ == "Image"
-    assert asset.type == "image"
+    # Images are sent inline as base64 JSON assets (TypeSafe rejects multipart).
+    assert isinstance(asset, dict)
+    assert asset["type"] == "image"
+    assert asset["format"] == "jpeg"
+    assert asset["data_base64"]
 
 
 def test_detect_through_sdk_mock_transport(tmp_path, monkeypatch):
@@ -569,7 +613,7 @@ def test_provider_falls_back_when_no_key(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "typesafe_api_key", "")
     monkeypatch.setattr(vlm_provider, "_local_fallback_available", lambda: True)
     fake = types.ModuleType("app.services.locate_anything")
-    fake.detect = lambda path, categories: {
+    fake.detect = lambda path, categories, **kwargs: {
         "boxes": [{"class_name": "cat", "x1": 1, "y1": 2, "x2": 3, "y2": 4}],
         "img_w": 10,
         "img_h": 10,
@@ -591,7 +635,7 @@ def test_provider_falls_back_when_jev_is_unavailable(tmp_path, monkeypatch):
         lambda *a, **k: (_ for _ in ()).throw(jev_service.JevUnavailableError("down")),
     )
     fake = types.ModuleType("app.services.locate_anything")
-    fake.detect = lambda path, categories: {
+    fake.detect = lambda path, categories, **kwargs: {
         "boxes": [],
         "img_w": 10,
         "img_h": 10,
@@ -611,3 +655,16 @@ def test_provider_does_not_fall_back_on_bad_request(tmp_path, monkeypatch):
     )
     with pytest.raises(InferenceError, match="Jev request failed"):
         vlm_provider.detect_with_provider(_image(tmp_path), ["cat"])
+
+
+def test_provider_preserves_payment_required_status(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        jev_service,
+        "detect",
+        lambda *a, **k: (_ for _ in ()).throw(
+            jev_service.JevUnavailableError("box annotations need a paid plan", status_code=402)
+        ),
+    )
+    with pytest.raises(InferenceError) as exc_info:
+        vlm_provider.detect_with_provider(_image(tmp_path), ["cat"])
+    assert exc_info.value.status_code == 402

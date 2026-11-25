@@ -1,10 +1,11 @@
 import { useIsFetching, useIsMutating } from "@tanstack/react-query";
-import { Boxes, CheckSquare2, Database, FolderKanban, Languages, Menu, Moon, Settings, Sun, X } from "lucide-react";
+import { Boxes, CheckSquare2, Database, FolderKanban, Languages, Menu, Moon, Settings, Sun, Wrench, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { BrandMark } from "@/components/BrandMark";
+import { JobDock } from "@/components/jobs/JobDock";
 import { Onboarding } from "@/components/Onboarding";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/hooks/useTheme";
@@ -14,6 +15,7 @@ const NAV = [
   { key: "projects", href: "/", icon: FolderKanban },
   { key: "review", href: "/review", icon: CheckSquare2 },
   { key: "datasets", href: "/datasets", icon: Database },
+  { key: "tools", href: "/tools", icon: Wrench },
   { key: "models", href: "/models", icon: Boxes },
   { key: "settings", href: "/settings", icon: Settings },
 ] as const;
@@ -33,7 +35,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <Link to="/" onClick={onNavigate} className="relative block overflow-hidden px-5 pb-5 pt-6">
         <BrandMark className="pointer-events-none absolute -right-6 -top-8 size-24 text-sidebar-foreground/[0.028]" />
         <span className="relative z-10 block">
-          <span className="block text-[17px] font-semibold leading-tight tracking-tight">AutoYOLO</span>
+          <span className="block text-[17px] font-semibold leading-tight tracking-tight">{t("brand.name")}</span>
           <span className="mt-1 block text-[11px] leading-relaxed text-sidebar-foreground/55">{t("app.tagline")}</span>
         </span>
       </Link>
@@ -121,7 +123,7 @@ export function Layout() {
               <Menu className="size-5" />
             </Button>
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">AutoYOLO</div>
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("brand.name")}</div>
               <div className="text-sm font-semibold">{t(`nav.${selected}`)}</div>
             </div>
           </div>
@@ -133,6 +135,7 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+      <JobDock />
       <Onboarding />
     </div>
   );

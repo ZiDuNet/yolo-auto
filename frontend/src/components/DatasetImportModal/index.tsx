@@ -1,14 +1,21 @@
 import { useAppStore } from "@/store/useAppStore";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { ImportProgress } from "@/services/api";
 
 const FORMATS = [
+  { value: "auto", label: "自动识别 (Auto)" },
   { value: "yolo", label: "YOLO" },
   { value: "yolo-seg", label: "YOLO Segmentation" },
+  { value: "yolo-obb", label: "YOLO OBB" },
+  { value: "yolo-pose", label: "YOLO Pose" },
   { value: "coco", label: "COCO JSON" },
   { value: "voc", label: "Pascal VOC" },
   { value: "createml", label: "CreateML JSON" },
+  { value: "labelme", label: "LabelMe JSON" },
 ];
 
 type UploadStatus = "idle" | "uploading" | "assembling" | "importing" | "completed" | "failed";
@@ -16,15 +23,23 @@ type UploadStatus = "idle" | "uploading" | "assembling" | "importing" | "complet
 interface Props {
   open: boolean;
   onClose: () => void;
+  defaultProjectId?: string;
 }
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024 * 1024; // 10GB
 
-export function DatasetImportModal({ open, onClose }: Props) {
+export function DatasetImportModal({ open, onClose, defaultProjectId }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const projectId = useAppStore((s) => s.currentProjectId);
-  const [fmt, setFmt] = useState("yolo");
+  const setCurrentProjectId = useAppStore((s) => s.setCurrentProjectId);
+  const projects = useQuery({ queryKey: ["projects"], queryFn: listProjects, enabled: open });
+  const [fmt, setFmt] = useState("auto");
+  const [targetOverride, setTargetOverride] = useState<string | null>(null);
+  const target =
+    targetOverride ?? defaultProjectId ?? projectId ?? projects.data?.[0]?.id ?? "";
+  const [newProjectName, setNewProjectName] = useState("");
+  const [markReviewed, setMarkReviewed] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [status, setStatus] = useState<UploadStatus>("idle");
@@ -32,6 +47,7 @@ export function DatasetImportModal({ open, onClose }: Props) {
   const [chunkProgress, setChunkProgress] = useState({ current: 0, total: 0 });
   const [uploadId, setUploadId] = useState<string | null>(null);
   const [importProgress, setImportProgress] = useState({ total: 0, completed: 0 });
+  const [result, setResult] = useState<ImportProgress | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const workerRef = useRef<Worker | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -47,6 +63,8 @@ export function DatasetImportModal({ open, onClose }: Props) {
     setChunkProgress({ current: 0, total: 0 });
     setUploadId(null);
     setImportProgress({ total: 0, completed: 0 });
+    setResult(null);
+    setTargetOverride(null);
   }, []);
 
   useEffect(() => () => {
@@ -66,6 +84,9 @@ export function DatasetImportModal({ open, onClose }: Props) {
       return;
     }
     setFile(f);
+    if (f) {
+      setNewProjectName((current) => current || f.name.replace(/\.zip$/i, ""));
+    }
     setStatus("idle");
     setChunkProgress({ current: 0, total: 0 });
     setUploadId(null);
@@ -85,9 +106,19 @@ export function DatasetImportModal({ open, onClose }: Props) {
         setImportProgress({ total: p.total, completed: p.completed });
         if (p.status === "completed") {
           setStatus("completed");
+          setResult(p);
           if (pollRef.current) clearInterval(pollRef.current);
           qc.invalidateQueries({ queryKey: ["detections"] });
+          qc.invalidateQueries({ queryKey: ["project-detections"] });
+          qc.invalidateQueries({ queryKey: ["projects"] });
+          if (p.projectId) setCurrentProjectId(p.projectId);
           toast.success(t("datasetImport.importSuccess", { count: p.total }));
+        } else if (p.status === "cancelled") {
+          setStatus("idle");
+          setError(t("datasetImport.importCancelled"));
+          if (pollRef.current) clearInterval(pollRef.current);
+          qc.invalidateQueries({ queryKey: ["project-detections"] });
+          qc.invalidateQueries({ queryKey: ["projects"] });
         } else if (p.status === "failed") {
           setStatus("failed");
           setError(p.error || t("datasetImport.importFailed"));
@@ -95,7 +126,7 @@ export function DatasetImportModal({ open, onClose }: Props) {
         }
       } catch { /* polling error */ }
     }, 500);
-  }, [qc, t]);
+  }, [qc, setCurrentProjectId, t]);
 
 
   const startUpload = useCallback(() => {
@@ -112,6 +143,9 @@ export function DatasetImportModal({ open, onClose }: Props) {
     worker.onmessage = (e: MessageEvent) => {
       const msg = e.data;
       switch (msg.type) {
+        case "init":
+          setUploadId(msg.uploadId);
+          break;
         case "progress":
           setChunkProgress({ current: msg.chunk + 1, total: msg.totalChunks });
           break;
@@ -119,10 +153,10 @@ export function DatasetImportModal({ open, onClose }: Props) {
           setUploadId(msg.uploadId);
           setStatus("assembling");
           // Signal backend to assemble and import
-          importChunkComplete(msg.uploadId, fmt).then((result) => {
-            setUploadId(result.importId);
+          importChunkComplete(msg.uploadId).then((started) => {
+            setUploadId(started.importId);
             setStatus("importing");
-            pollImport(result.importId);
+            pollImport(started.importId);
           }).catch((err) => {
             setStatus("failed");
             setError(err instanceof Error ? err.message : t("datasetImport.importFailed"));
@@ -143,8 +177,16 @@ export function DatasetImportModal({ open, onClose }: Props) {
       setError(t("datasetImport.importFailed"));
     };
 
-    worker.postMessage({ type: "upload", file, format: fmt, projectId: projectId ?? undefined });
-  }, [file, fmt, t, pollImport, projectId]);
+    const isNewProject = target === "__new__";
+    worker.postMessage({
+      type: "upload",
+      file,
+      format: fmt,
+      projectId: isNewProject ? undefined : target,
+      newProjectName: isNewProject ? newProjectName.trim() : undefined,
+      markReviewed,
+    });
+  }, [file, fmt, t, pollImport, target, newProjectName, markReviewed]);
 
 
   const handleCancel = useCallback(async () => {
@@ -199,7 +241,57 @@ export function DatasetImportModal({ open, onClose }: Props) {
           <Select value={fmt} onChange={(event) => setFmt(event.target.value)} className="w-full" disabled={isBusy}>
             {FORMATS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </Select>
+          <p className="mt-1 text-[11px] leading-relaxed text-gray-400">
+            {t("datasetImport.formatHint")}
+          </p>
         </div>
+
+        {/* Destination */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="text-xs text-gray-500 mb-1 block">{t("datasetImport.target")}</label>
+            <Select
+              value={target}
+              onChange={(event) => setTargetOverride(event.target.value)}
+              className="w-full"
+              disabled={isBusy}
+            >
+              <option value="" disabled>{t("datasetImport.selectProject")}</option>
+              {projects.data?.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+              <option value="__new__">{t("datasetImport.newProject")}</option>
+            </Select>
+          </div>
+          {target === "__new__" && (
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">
+                {t("datasetImport.projectName")}
+              </label>
+              <Input
+                value={newProjectName}
+                onChange={(event) => setNewProjectName(event.target.value)}
+                placeholder={t("datasetImport.projectNamePlaceholder")}
+                disabled={isBusy}
+              />
+            </div>
+          )}
+        </div>
+
+        <label className="flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
+          <Checkbox
+            checked={markReviewed}
+            onCheckedChange={(checked) => setMarkReviewed(checked === true)}
+            disabled={isBusy}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="block font-medium">{t("datasetImport.markReviewed")}</span>
+            <span className="block text-[11px] text-gray-400">
+              {t("datasetImport.markReviewedHint")}
+            </span>
+          </span>
+        </label>
 
         {/* Drop zone */}
         {!file ? (
@@ -258,8 +350,32 @@ export function DatasetImportModal({ open, onClose }: Props) {
 
         {/* Completed */}
         {status === "completed" && (
-          <div className="rounded bg-green-50 border border-green-200 px-3 py-2 text-xs text-green-700">
-            {t("datasetImport.importSuccess", { count: importProgress.total })}
+          <div className="space-y-2 rounded border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700">
+            <p className="font-medium">
+              {t("datasetImport.importSuccess", { count: importProgress.total })}
+            </p>
+            <p>
+              {t("datasetImport.importSummary", {
+                images: importProgress.total,
+                boxes: result?.boxCount ?? 0,
+                empty: result?.emptyCount ?? 0,
+                format: (result?.detectedFormat ?? fmt).toUpperCase(),
+              })}
+            </p>
+            {result?.projectId && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const destination = result.projectId;
+                  handleClose();
+                  window.location.assign(`/projects/${destination}?tab=datasets`);
+                }}
+              >
+                {t("datasetImport.viewDataset")}
+              </Button>
+            )}
           </div>
         )}
 
@@ -270,7 +386,13 @@ export function DatasetImportModal({ open, onClose }: Props) {
           ) : status === "completed" || status === "failed" ? (
             <Button type="button" onClick={handleClose}>{t("common.close")}</Button>
           ) : (
-            <Button type="button" disabled={!file} onClick={startUpload}>{t("datasetImport.import")}</Button>
+            <Button
+              type="button"
+              disabled={!file || !target || (target === "__new__" && !newProjectName.trim())}
+              onClick={startUpload}
+            >
+              {t("datasetImport.import")}
+            </Button>
           )}
         </div>
         </div>

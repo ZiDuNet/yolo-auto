@@ -1,0 +1,20 @@
+# NVIDIA GPU override.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu-nvidia.yml up -d --build
+#
+# Requirements on the host:
+#   - NVIDIA driver + nvidia-container-toolkit
+#   - docker compose v2 (the "deploy.resources.reservations.devices" block is
+#     honoured by compose v2 for GPU access)
+
+services:
+  backend:
+    environment:
+      DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

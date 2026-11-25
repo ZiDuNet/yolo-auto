@@ -10,11 +10,13 @@ import { TrainingPanel } from "@/components/TrainingPanel";
 import { AnnotationExportPanel } from "@/components/AnnotationExportPanel";
 import { VideoPanel } from "@/components/VideoPanel";
 import { ValidationSettings } from "@/components/ValidationSettings";
+import { YoloPrelabelSettings } from "@/components/YoloPrelabelSettings";
 import { FilterPanel } from "@/components/FilterPanel";
 import { HistorySkeleton } from "@/components/LoadingSkeleton";
 import { DetectionControls } from "./DetectionControls";
 import type { Detection } from "@/types";
 import { useAppStore } from "@/store/useAppStore";
+import { getProviderSettings } from "@/services/api";
 
 export interface SidebarProps {
   recentCategories: string[];
@@ -31,6 +33,8 @@ export interface SidebarProps {
   result: Detection | null;
   setResult: (result: Detection | null) => void;
   handleSelectKeyframe: (files: File[]) => void;
+  failedCount?: number;
+  onRetry?: () => void;
   simple?: boolean;
   validationOnly?: boolean;
 }
@@ -50,13 +54,16 @@ export function Sidebar({
   result,
   setResult,
   handleSelectKeyframe,
+  failedCount = 0,
+  onRetry,
   simple = false,
   validationOnly = false,
 }: SidebarProps) {
   const { t } = useTranslation();
   const {
     annotationOnly,
-    useVlm, setUseVlm,
+    setUseVlm,
+    detectionModel, setDetectionModel,
     appMode, setAppMode,
     validateModelSource, setValidateModelSource,
     selectedTrainedJobId, setSelectedTrainedJobId,
@@ -74,6 +81,38 @@ export function Sidebar({
     nmsIou, setNmsIou,
     setHiddenIndices,
   } = useAppStore();
+  const providersQuery = useQuery({
+    queryKey: ["providers"],
+    queryFn: getProviderSettings,
+  });
+  const locateProfiles =
+    providersQuery.data?.profiles.filter(
+      (item) => item.provider === "locate_anything" || item.provider === "modelscope",
+    ) ?? [];
+  const legacyModelscopeLocate = locateProfiles.find(
+    (item) =>
+      item.provider === "locate_anything" &&
+      /modelscope\.net/i.test(item.baseUrl),
+  );
+  const modelscopeProfile = locateProfiles.find(
+    (item) => item.provider === "modelscope" && item.configured,
+  );
+  const activeLocateProfile = locateProfiles.find((item) => item.active);
+  const locateProfile =
+    (activeLocateProfile &&
+    !(
+      activeLocateProfile.provider === "locate_anything" &&
+      /modelscope\.net/i.test(activeLocateProfile.baseUrl)
+    )
+      ? activeLocateProfile
+      : null) ??
+    (legacyModelscopeLocate && modelscopeProfile) ??
+    activeLocateProfile ??
+    locateProfiles.find((item) => item.configured);
+  const locateDetectionModel =
+    locateProfile?.provider === "modelscope" ? "modelscope" : "locate_anything";
+  const isLocateModel =
+    detectionModel === "locate_anything" || detectionModel === "modelscope";
 
   return (
     <aside
@@ -83,9 +122,15 @@ export function Sidebar({
       {!validationOnly ? (
         <>
           <div className="relative flex min-h-9 rounded-lg bg-muted p-1">
-            {(["jev", "vlm", "sam3"] as const).map((mode) => {
-              const active =
-                mode === "sam3" ? useSam3 : mode === "vlm" ? useVlm && !useSam3 : !useSam3 && !useVlm;
+            {(["jev", "vlm", "locate", "yolo", "sam3"] as const).map((mode) => {
+              const active = mode === "sam3"
+                ? useSam3
+                : !useSam3 &&
+                  (mode === "locate"
+                    ? isLocateModel
+                    : mode === "yolo"
+                      ? detectionModel === "yolo"
+                      : detectionModel === mode);
               return (
                 <button
                   key={mode}
@@ -96,7 +141,16 @@ export function Sidebar({
                       setUseVlm(false);
                     } else {
                       setUseSam3(false);
-                      setUseVlm(mode === "vlm");
+                      setUseVlm(false);
+                      setDetectionModel(
+                        mode === "locate"
+                          ? locateDetectionModel
+                          : mode === "yolo"
+                            ? "yolo"
+                          : mode === "vlm"
+                            ? "vlm"
+                            : "jev",
+                      );
                     }
                   }}
                   className={`relative z-10 flex-1 cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition-all ${
@@ -105,12 +159,34 @@ export function Sidebar({
                       : "text-muted-foreground hover:bg-background/60 hover:text-foreground"
                   }`}
                 >
-                  {mode === "sam3" ? "SAM3" : mode === "vlm" ? "VLM" : "Jev"}
+                  {mode === "sam3"
+                    ? "SAM3"
+                    : mode === "locate"
+                      ? "Locate"
+                      : mode === "yolo"
+                        ? "YOLO"
+                        : mode === "vlm"
+                          ? "VLM"
+                          : "Jev"}
                 </button>
               );
             })}
           </div>
-          {useSam3 ? <Sam3Status /> : <ModelStatus mode={useVlm ? "vlm" : "jev"} />}
+          {useSam3 ? (
+            <Sam3Status />
+          ) : detectionModel === "yolo" ? (
+            <YoloPrelabelSettings />
+          ) : (
+            <ModelStatus
+              provider={
+                isLocateModel
+                  ? "locate"
+                  : detectionModel === "vlm"
+                    ? "vlm"
+                    : "jev"
+              }
+            />
+          )}
         </>
       ) : null}
       <DeviceSelector />
@@ -211,7 +287,9 @@ export function Sidebar({
             onDetect={handleDetect}
             validationOnly={validationOnly}
           />
-          {!validationOnly && !useSam3 && !useVlm && <JevAdvancedSettings />}
+          {!validationOnly && detectionModel !== "yolo" && (
+            <JevAdvancedSettings />
+          )}
         </>
       )}
 
@@ -224,8 +302,10 @@ export function Sidebar({
       <BatchProgress
         current={batchProgress.current}
         total={batchProgress.total}
-        completed={batchResults.length}
+        completed={batchProgress.total > 0 ? batchProgress.current : batchResults.length}
         onCancel={cancel}
+        failed={failedCount}
+        onRetry={onRetry}
       />
 
       {result && !validationOnly && (

@@ -14,6 +14,7 @@ import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { ReviewPage } from "@/pages/ReviewPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { ToolsPage } from "@/pages/ToolsPage";
 import { getAppConfig } from "@/services/api";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -70,6 +71,7 @@ export default function App() {
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
           <Route path="/review" element={<ReviewPage />} />
           <Route path="/datasets" element={<DatasetsPage />} />
+          <Route path="/tools" element={<ToolsPage />} />
           <Route path="/models" element={<ModelsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFound />} />

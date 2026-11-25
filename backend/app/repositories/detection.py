@@ -55,7 +55,11 @@ class DetectionRepository:
     def add_boxes(
         self, detection_id: str | uuid.UUID, boxes: list[dict], commit: bool = False
     ) -> list[DetectionBox]:
-        """boxes: [{"x1","y1","x2","y2","class_name","confidence","mask_polygon"}, ...]"""
+        """boxes: [{"x1","y1","x2","y2","class_name","confidence", ...}, ...]
+
+        Optional keys: ``mask_polygon``, ``angle`` (OBB, degrees), ``keypoints``
+        (pose, ``[[x, y, v], ...]``).
+        """
         detection_uuid = _as_uuid(detection_id)
         entities = [
             DetectionBox(
@@ -67,6 +71,8 @@ class DetectionRepository:
                 y2=b["y2"],
                 confidence=b.get("confidence"),
                 mask_polygon=b.get("mask_polygon"),
+                angle=b.get("angle"),
+                keypoints=b.get("keypoints"),
             )
             for b in boxes
         ]
@@ -118,12 +124,15 @@ class DetectionRepository:
         page_size: int = 20,
         project_id: uuid.UUID | None = None,
         review_status: str | None = None,
+        is_empty: bool | None = None,
     ) -> tuple[Sequence[Detection], int]:
         q = self.db.query(Detection)
         if project_id is not None:
             q = q.filter(Detection.project_id == project_id)
         if review_status:
             q = q.filter(Detection.review_status == review_status)
+        if is_empty is not None:
+            q = q.filter(Detection.is_empty == is_empty)
         total = q.count()
         items = (
             q.order_by(Detection.created_at.desc())
@@ -142,6 +151,33 @@ class DetectionRepository:
         else:
             self.db.flush()
 
+    def delete_many(
+        self, detection_ids: Sequence[str | uuid.UUID]
+    ) -> tuple[list[Detection], list[str]]:
+        """Delete detections by ID, returning deleted rows and missing input IDs."""
+        requested: dict[uuid.UUID, str] = {}
+        missing: list[str] = []
+        for raw_id in detection_ids:
+            try:
+                detection_id = _as_uuid(raw_id)
+            except (TypeError, ValueError):
+                missing.append(str(raw_id))
+                continue
+            requested.setdefault(detection_id, str(raw_id))
+
+        if not requested:
+            return [], missing
+
+        detections = self.db.query(Detection).filter(Detection.id.in_(list(requested))).all()
+        found_ids = {detection.id for detection in detections}
+        missing.extend(
+            raw_id for detection_id, raw_id in requested.items() if detection_id not in found_ids
+        )
+        for detection in detections:
+            self.db.delete(detection)
+        self.db.flush()
+        return detections, missing
+
     def get_box(self, detection_id: str, box_id: str) -> DetectionBox | None:
         return (
             self.db.query(DetectionBox)
@@ -150,6 +186,13 @@ class DetectionRepository:
                 DetectionBox.detection_id == _as_uuid(detection_id),
             )
             .first()
+        )
+
+    def count_boxes(self, detection_id: str | uuid.UUID) -> int:
+        return (
+            self.db.query(DetectionBox)
+            .filter(DetectionBox.detection_id == _as_uuid(detection_id))
+            .count()
         )
 
     def delete_box(self, box: DetectionBox, commit: bool = False) -> None:

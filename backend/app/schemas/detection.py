@@ -11,9 +11,12 @@ from .common import BaseSchema, _coerce_uuid
 
 class DetectionParams(BaseSchema):
     use_vlm: bool = False
+    model_provider: str = ""
+    disable_thinking: bool = True
     extra_state: dict | list | str | None = None
     extra_instructions: str = ""
     category_instructions: dict[str, str] | None = None
+    prompt_template: str = ""
     use_sam2: bool = False
     use_sam3: bool = False
     sam2_score_threshold: float = 0.0
@@ -32,6 +35,8 @@ class DetectionBoxOut(BaseSchema):
     y2: int
     confidence: float | None = None
     mask_polygon: list | None = None
+    angle: float | None = None
+    keypoints: list | None = None
 
     model_config = {"from_attributes": True}
 
@@ -51,6 +56,8 @@ class DetectionBoxItem(BaseSchema):
     x2: int
     y2: int
     confidence: float | None = None
+    angle: float | None = None
+    keypoints: list | None = None
 
     model_config = {"from_attributes": True}
 
@@ -76,6 +83,8 @@ class DetectionListItem(BaseSchema):
     filter_nms_iou: float | None = None
     status: DetectionStatus
     review_status: ReviewStatus = ReviewStatus.pending
+    is_empty: bool = False
+    empty_reason: str | None = None
     created_at: datetime
     boxes: list[DetectionBoxItem] = []
 
@@ -96,15 +105,64 @@ class DetectionOut(DetectionListItem):
 class ExportBatchIn(BaseSchema):
     detection_ids: list[str] = Field(..., min_length=1)
     format: str = "yolo"
+    exclude_empty: bool = False
 
 
 class ExportAllIn(BaseSchema):
     format: str = "yolo"
     project_id: str | None = None
+    exclude_empty: bool = False
+
+
+class MarkEmptyIn(BaseSchema):
+    is_empty: bool = True
+
+
+class DeleteBulkIn(BaseSchema):
+    detection_ids: list[str] = Field(default_factory=list)
 
 
 class ReviewStatusIn(BaseSchema):
     status: ReviewStatus
+
+
+class AddBoxBody(BaseSchema):
+    class_name: str
+    x1: int | None = None
+    y1: int | None = None
+    x2: int | None = None
+    y2: int | None = None
+    mask_polygon: list[list[int]] | None = None
+    angle: float | None = None
+    keypoints: list[list[float]] | None = None
+
+
+class UpdateBoxBody(BaseSchema):
+    """Partial box update. Only fields present in the request are applied."""
+
+    class_name: str | None = None
+    x1: int | None = None
+    y1: int | None = None
+    x2: int | None = None
+    y2: int | None = None
+    mask_polygon: list[list[int]] | None = None
+    angle: float | None = None
+    keypoints: list[list[float]] | None = None
+
+
+class ReplaceBoxItem(BaseSchema):
+    class_name: str
+    x1: int | None = None
+    y1: int | None = None
+    x2: int | None = None
+    y2: int | None = None
+    mask_polygon: list[list[int]] | None = None
+    angle: float | None = None
+    keypoints: list[list[float]] | None = None
+
+
+class ReplaceBoxesBody(BaseSchema):
+    boxes: list[ReplaceBoxItem] = Field(default_factory=list)
 
 
 class RedetectIn(DetectionParams):

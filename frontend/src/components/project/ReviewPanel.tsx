@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCheck, Loader2, RefreshCw, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -18,22 +18,35 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/errors";
 import { formatDate } from "@/lib/formatDate";
 import { cn } from "@/lib/utils";
-import { addBox, deleteBox, listDetections, listProjects, redetectDetection, reviewDetection } from "@/services/api";
+import { addBox, deleteBox, listDetections, listProjects, redetectDetection, reviewDetection, updateBox } from "@/services/api";
 import { useAppStore } from "@/store/useAppStore";
-import type { BBox, Detection } from "@/types";
+import type { BBox, BBoxPatch, Detection } from "@/types";
+import { BoxGeometryEditor } from "@/components/DetectionResult";
 
 const PREVIEW_PAGE_SIZE = 10000;
 
 function ReviewAnnotator({ detection, onChanged }: { detection: Detection; onChanged: () => void }) {
   const { t } = useTranslation();
   const [boxes, setBoxes] = useState<BBox[]>(detection.boxes);
-  const [canvasMode, setCanvasMode] = useState<"view" | "draw">("view");
+  const [canvasMode, setCanvasMode] = useState<CanvasMode>("view");
   const [hiddenIndices, setHiddenIndices] = useState<Set<string>>(new Set());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drawCategory, setDrawCategory] = useState(detection.categories[0] ?? detection.boxes[0]?.className ?? "");
+  const updateTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const drawCategories = useMemo(
     () => [...new Set([...detection.categories, ...boxes.map((box) => box.className)])].filter(Boolean),
     [detection.categories, boxes],
   );
+
+  useEffect(
+    () => () => {
+      for (const timer of updateTimersRef.current.values()) clearTimeout(timer);
+      updateTimersRef.current.clear();
+    },
+    [],
+  );
+
+  const activeSelectedId = boxes.some((box) => box.id === selectedId) ? selectedId : null;
 
   const handleDraw = useCallback(async (raw: { x1: number; y1: number; x2: number; y2: number }) => {
     if (!drawCategory.trim()) {
@@ -51,9 +64,15 @@ function ReviewAnnotator({ detection, onChanged }: { detection: Detection; onCha
   }, [detection.id, drawCategory, onChanged, t]);
 
   const handleDelete = useCallback(async (boxId: string) => {
+    const timer = updateTimersRef.current.get(boxId);
+    if (timer) {
+      clearTimeout(timer);
+      updateTimersRef.current.delete(boxId);
+    }
     try {
       await deleteBox(detection.id, boxId);
       setBoxes((current) => current.filter((box) => box.id !== boxId));
+      setSelectedId((current) => (current === boxId ? null : current));
       setHiddenIndices((current) => {
         const next = new Set(current);
         next.delete(boxId);
@@ -65,6 +84,24 @@ function ReviewAnnotator({ detection, onChanged }: { detection: Detection; onCha
       toast.error(apiErrorMessage(error, t("review.deleteBoxFailed")));
     }
   }, [detection.id, onChanged, t]);
+
+  const handleUpdate = useCallback(
+    (boxId: string, patch: BBoxPatch) => {
+      setBoxes((current) =>
+        current.map((box) => (box.id === boxId ? { ...box, ...patch } : box)),
+      );
+      const existing = updateTimersRef.current.get(boxId);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        updateTimersRef.current.delete(boxId);
+        void updateBox(detection.id, boxId, patch)
+          .then(() => onChanged())
+          .catch((error) => toast.error(apiErrorMessage(error, t("review.boxFailed"))));
+      }, 250);
+      updateTimersRef.current.set(boxId, timer);
+    },
+    [detection.id, onChanged, t],
+  );
 
   const toggleVisibility = useCallback((boxId: string) => {
     setHiddenIndices((current) => {
@@ -117,7 +154,18 @@ function ReviewAnnotator({ detection, onChanged }: { detection: Detection; onCha
           hiddenIndices={hiddenIndices}
           onModeChange={setCanvasMode}
           onDrawBox={handleDraw}
+          selectedId={activeSelectedId}
+          onSelectBox={setSelectedId}
+          onUpdateBox={handleUpdate}
+          onDeleteBox={handleDelete}
         />
+        {activeSelectedId && (
+          <BoxGeometryEditor
+            box={boxes.find((box) => box.id === activeSelectedId) ?? null}
+            onUpdate={(patch) => handleUpdate(activeSelectedId, patch)}
+            onStartKeypoints={() => setCanvasMode("keypoint")}
+          />
+        )}
         <ResultTable
           boxes={boxes}
           hiddenIndices={hiddenIndices}
@@ -193,6 +241,7 @@ export function ReviewPanel({ projectId, showProjectFilter = false }: { projectI
       return redetectDetection(selected.id, {
         categories: selected.categories,
         useVlm: state.useVlm,
+        modelProvider: state.detectionModel,
         useSam2: state.useSam2,
         useSam3: state.useSam3,
         useSam3Seg: state.useSam3Seg,

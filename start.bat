@@ -1,5 +1,5 @@
 @echo off
-echo Starting AutoLabeling...
+echo Starting ChaoXi Foundry (潮汐·铸模)...
 echo.
 
 start "Backend" cmd /c "cd backend && .venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"

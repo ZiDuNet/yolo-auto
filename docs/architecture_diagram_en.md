@@ -1,4 +1,4 @@
-# Jev-AutoYOLO Architecture Design Diagram
+# ChaoXi Foundry (潮汐·铸模) Architecture Design Diagram
 
 Based on the analysis of the current codebase, this is a full-stack AI platform primarily designed for Jev (TypeSafe System One) powered auto-labeling, with an optional local VLM fallback, and YOLO model training. The project uses a decoupled frontend/backend architecture, deployed natively by default with `deploy.sh`; an optional `docker-compose.yml` is also kept.
 

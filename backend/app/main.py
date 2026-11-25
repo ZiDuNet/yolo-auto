@@ -15,8 +15,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .api.routes.detection import router as detection_router
 from .api.routes.export import router as export_router
 from .api.routes.import_dataset import router as import_router
+from .api.routes.jobs import router as jobs_router
 from .api.routes.predict import router as predict_router
 from .api.routes.projects import router as projects_router
+from .api.routes.prompts import router as prompts_router
+from .api.routes.providers import router as providers_router
+from .api.routes.tools import router as tools_router
 from .api.routes.train import router as train_router
 from .api.routes.video import router as video_router
 from .core.config import settings
@@ -38,9 +42,17 @@ async def lifespan(app: FastAPI):
     setup_logging()
     init_db()
 
+    from .services.provider_store import apply_active_to_settings
+
+    apply_active_to_settings()
+
     from .services.model_manager import restore_paths
 
     restore_paths()
+
+    from .services.tools import list_tools
+
+    list_tools()
 
     # 清理上次意外中断的训练任务
     from .core.database import SessionLocal
@@ -60,11 +72,20 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
+    # 统一任务中心：上次进程遗留的任务标记为失败
+    from .services.jobs import sweep_stale
+
+    db = SessionLocal()
+    try:
+        sweep_stale(db)
+    finally:
+        db.close()
+
     yield
 
 
 app = FastAPI(
-    title="Jev-AutoYOLO API",
+    title="ChaoXi Foundry API",
     version="0.1.0",
     lifespan=lifespan,
     default_response_class=JSONResponse,
@@ -111,8 +132,8 @@ async def validation_exception_handler(
 
 
 @app.exception_handler(Exception)
-async def general_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled exception")
+async def general_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
     return JSONResponse(
         status_code=500,
         content={"error": {"code": "INTERNAL_ERROR", "message": "Internal server error"}},
@@ -120,12 +141,16 @@ async def general_exception_handler(_request: Request, exc: Exception) -> JSONRe
 
 
 app.include_router(projects_router)
+app.include_router(providers_router)
 app.include_router(detection_router)
 app.include_router(export_router)
 app.include_router(import_router)
 app.include_router(video_router)
 app.include_router(predict_router)
 app.include_router(train_router)
+app.include_router(prompts_router)
+app.include_router(jobs_router)
+app.include_router(tools_router)
 
 
 @app.get("/api/health")

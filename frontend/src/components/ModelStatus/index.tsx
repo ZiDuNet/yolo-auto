@@ -1,21 +1,57 @@
 import { ModelDownloadButton } from "@/components/ModelDownloadButton";
+import { getProviderSettings } from "@/services/api";
 
-export function ModelStatus({ mode = "jev" }: { mode?: "jev" | "vlm" }) {
+export function ModelStatus({
+  provider = "jev",
+}: {
+  provider?: "jev" | "vlm" | "locate";
+}) {
   const { t } = useTranslation();
-  const { jev, vlm, sam2 } = useModelEvents();
+  const { vlm, sam2 } = useModelEvents();
+  const providersQuery = useQuery({
+    queryKey: ["providers"],
+    queryFn: getProviderSettings,
+  });
   const [unloadingSam2, setUnloadingSam2] = useState(false);
   const [unloadingVlm, setUnloadingVlm] = useState(false);
 
-  const active = mode === "vlm" ? vlm : jev;
-  const state = active.state;
+  const profiles = providersQuery.data?.profiles ?? [];
+  const jevProfiles = profiles.filter(
+    (item) => item.provider === "typesafe" || item.provider === "openrouter",
+  );
+  const locateProfiles = profiles.filter(
+    (item) => item.provider === "locate_anything" || item.provider === "modelscope",
+  );
+  const profile =
+    provider === "vlm"
+      ? profiles.find((item) => item.provider === "openai_compat")
+      : provider === "locate"
+        ? (locateProfiles.find((item) => item.active) ??
+          locateProfiles.find((item) => item.configured) ??
+          locateProfiles[0])
+        : (jevProfiles.find((item) => item.active) ??
+          jevProfiles.find((item) => item.configured) ??
+          jevProfiles[0]);
+
+  const locateLocal =
+    provider === "locate" &&
+    profile?.provider === "locate_anything" &&
+    profile.mode === "local";
+  const state = locateLocal
+    ? vlm.state
+    : profile?.mode === "off"
+      ? "off"
+      : profile?.configured
+        ? "loaded"
+        : "unconfigured";
   const loaded = state === "loaded";
   const isError = state === "error";
   const isDownloading = state === "downloading";
   const isLoading = state === "loading";
-  const progress = active.progress;
-  const stage = active.stage;
-  const error = active.error;
-  const model = mode === "vlm" ? "LocateAnything-3B" : jev.model;
+  const progress = locateLocal ? vlm.progress : 0;
+  const stage = locateLocal ? vlm.stage : "";
+  const error = locateLocal ? vlm.error : "";
+  const model = profile?.model ?? "";
 
   const sam2State = sam2.state;
   const sam2Loaded = sam2State === "loaded";
@@ -60,16 +96,22 @@ export function ModelStatus({ mode = "jev" }: { mode?: "jev" | "vlm" }) {
   };
 
   const unloadedLabel =
-    mode === "vlm" ? t("modelStatus.vlmNotConfigured") : t("modelStatus.jevNotConfigured");
+    provider === "locate"
+      ? t("modelStatus.notLoaded")
+      : provider === "vlm"
+        ? t("modelStatus.vlmNotConfigured")
+        : t("modelStatus.jevNotConfigured");
 
   const modeLabel =
-    mode === "vlm"
-      ? t("modelStatus.localModel")
-      : jev.mode === "local-fallback"
-        ? t("modelStatus.localFallback")
-        : jev.mode === "unconfigured"
-          ? t("modelStatus.notConfigured")
-          : t("modelStatus.remote");
+    profile?.mode === "off"
+      ? t("modelStatus.off")
+      : profile?.mode === "local"
+        ? provider === "locate"
+          ? t("modelStatus.localWeights")
+          : t("modelStatus.localDeployment")
+        : profile?.mode === "api"
+          ? t("modelStatus.remote")
+          : t("modelStatus.notConfigured");
 
   return (
     <div className="space-y-1">
@@ -97,18 +139,20 @@ export function ModelStatus({ mode = "jev" }: { mode?: "jev" | "vlm" }) {
                   ? t("modelStatus.loading")
                   : isError
                     ? t("modelStatus.error")
-                    : loaded
-                      ? t("modelStatus.loaded")
-                      : unloadedLabel}
+                    : state === "off"
+                      ? t("modelStatus.off")
+                      : loaded
+                        ? t("modelStatus.loaded")
+                        : unloadedLabel}
             </span>
             <span className="text-[10px] text-gray-400">{modeLabel}</span>
           </span>
           <span className="flex items-center gap-1">
             {model && <span className="text-[10px] text-gray-400 truncate">{model}</span>}
-            {mode === "vlm" && !loaded && !isDownloading && !isLoading && (
+            {locateLocal && !loaded && !isDownloading && !isLoading && (
               <ModelDownloadButton kind="vlm" />
             )}
-            {mode === "vlm" && loaded && (
+            {locateLocal && loaded && (
               <button
                 type="button"
                 disabled={unloadingVlm}

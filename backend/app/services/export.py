@@ -9,8 +9,14 @@ from typing import TYPE_CHECKING
 
 from .coco_format import export_coco_json
 from .createml_format import export_createml_json
+from .export_ops import build_split_zip, items_from_detections
 from .voc_format import detection_to_voc
-from .yolo_format import detection_to_yolo, detection_to_yolo_seg
+from .yolo_format import (
+    detection_to_yolo,
+    detection_to_yolo_obb,
+    detection_to_yolo_pose,
+    detection_to_yolo_seg,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -20,6 +26,8 @@ if TYPE_CHECKING:
 FORMAT_LABELS = {
     "yolo": "YOLO",
     "yolo-seg": "YOLO Segmentation",
+    "yolo-obb": "YOLO OBB",
+    "yolo-pose": "YOLO Pose",
     "coco": "COCO JSON",
     "voc": "Pascal VOC",
     "createml": "CreateML JSON",
@@ -43,20 +51,53 @@ def export_single_zip(db: Session, detection_id: str, format: str = "yolo") -> b
     return export_batch(db, [detection_id], format=format)
 
 
-def export_batch(db: Session, detection_ids: list[str], format: str = "yolo") -> bytes:
+def export_batch(
+    db: Session,
+    detection_ids: list[str],
+    format: str = "yolo",
+    *,
+    split: dict | list | tuple | None = None,
+    seed: int = 42,
+    allow_empty: bool = False,
+    oob_policy: str = "clip",
+    exclude_empty: bool = False,
+) -> bytes:
     """Export multiple detections as a zip file in the requested format."""
     from ..models.detection import Detection
 
     dets: list[Detection] = []
     for det_id in detection_ids:
-        det = db.query(Detection).filter(Detection.id == det_id).first()
+        detection_uuid = det_id if isinstance(det_id, uuid.UUID) else uuid.UUID(str(det_id))
+        det = db.query(Detection).filter(Detection.id == detection_uuid).first()
         if det:
             dets.append(det)
+    if exclude_empty:
+        dets = [det for det in dets if not det.is_empty]
+    if not dets:
+        raise ValueError("No detections available for export")
 
-    return _export_detections(dets, format)
+    return _export_detections(
+        dets,
+        format,
+        split=split,
+        seed=seed,
+        allow_empty=allow_empty,
+        oob_policy=oob_policy,
+        exclude_empty=exclude_empty,
+    )
 
 
-def export_all(db: Session, format: str = "yolo", project_id=None) -> bytes:
+def export_all(
+    db: Session,
+    format: str = "yolo",
+    project_id=None,
+    *,
+    split: dict | list | tuple | None = None,
+    seed: int = 42,
+    allow_empty: bool = False,
+    oob_policy: str = "clip",
+    exclude_empty: bool = False,
+) -> bytes:
     """Export saved detections as a zip file in the requested format."""
     from ..models.detection import Detection
 
@@ -64,19 +105,82 @@ def export_all(db: Session, format: str = "yolo", project_id=None) -> bytes:
     if project_id is not None:
         q = q.filter(Detection.project_id == project_id)
     dets: list[Detection] = q.order_by(Detection.created_at.asc()).all()
+    if exclude_empty:
+        dets = [det for det in dets if not det.is_empty]
     if not dets:
         raise ValueError("No detections available for export")
 
-    return _export_detections(dets, format)
+    return _export_detections(
+        dets,
+        format,
+        split=split,
+        seed=seed,
+        allow_empty=allow_empty,
+        oob_policy=oob_policy,
+        exclude_empty=exclude_empty,
+    )
 
 
-def _export_detections(dets: list[Detection], format: str) -> bytes:
+def _export_detections(
+    dets: list[Detection],
+    format: str,
+    *,
+    split: dict | list | tuple | None = None,
+    seed: int = 42,
+    allow_empty: bool = False,
+    oob_policy: str = "clip",
+    exclude_empty: bool = False,
+) -> bytes:
+    if exclude_empty:
+        dets = [det for det in dets if not det.is_empty]
+    if not dets:
+        raise ValueError("No detections available for export")
+
     unified_map = _build_class_map(dets)
 
     if format == "yolo":
+        if split is not None:
+            return build_split_zip(
+                items_from_detections(dets),
+                ratios=split,
+                seed=seed,
+                allow_empty=allow_empty,
+                oob_policy=oob_policy,
+            )
         return _export_yolo(dets, unified_map)
     if format == "yolo-seg":
+        if split is not None:
+            return build_split_zip(
+                items_from_detections(dets),
+                ratios=split,
+                seed=seed,
+                allow_empty=allow_empty,
+                oob_policy=oob_policy,
+                seg_mode=True,
+            )
         return _export_yolo(dets, unified_map, seg_mode=True)
+    if format == "yolo-obb":
+        if split is not None:
+            return build_split_zip(
+                items_from_detections(dets),
+                ratios=split,
+                seed=seed,
+                allow_empty=allow_empty,
+                oob_policy=oob_policy,
+                label_mode="obb",
+            )
+        return _export_yolo(dets, unified_map, label_mode="obb")
+    if format == "yolo-pose":
+        if split is not None:
+            return build_split_zip(
+                items_from_detections(dets),
+                ratios=split,
+                seed=seed,
+                allow_empty=allow_empty,
+                oob_policy=oob_policy,
+                label_mode="pose",
+            )
+        return _export_yolo(dets, unified_map, label_mode="pose")
     if format == "coco":
         return _export_coco(dets, unified_map)
     if format == "voc":
@@ -87,9 +191,20 @@ def _export_detections(dets: list[Detection], format: str) -> bytes:
 
 
 def _export_yolo(
-    dets: list[Detection], unified_map: dict[str, int], seg_mode: bool = False
+    dets: list[Detection],
+    unified_map: dict[str, int],
+    seg_mode: bool = False,
+    label_mode: str | None = None,
 ) -> bytes:
-    fmt_fn = detection_to_yolo_seg if seg_mode else detection_to_yolo
+    from .yolo_format import _get_filtered_boxes
+
+    mode = label_mode or ("seg" if seg_mode else "detect")
+    fmt_fn = {
+        "detect": detection_to_yolo,
+        "seg": detection_to_yolo_seg,
+        "obb": detection_to_yolo_obb,
+        "pose": detection_to_yolo_pose,
+    }[mode]
     label_dir = "labels"
     buf = io.BytesIO()
     seen_names: dict[str, int] = {}
@@ -99,7 +214,20 @@ def _export_yolo(
             zf.writestr(f"{label_dir}/{base}.txt", fmt_fn(det, unified_map))
             zf.write(det.image_path, f"images/{base}{Path(det.image_name).suffix}")
         names = {i: name for name, i in sorted(unified_map.items(), key=lambda x: x[1])}
-        zf.writestr("data.yaml", f"nc: {len(names)}\nnames: {json.dumps(names)}\n")
+        yaml_text = f"nc: {len(names)}\nnames: {json.dumps(names)}\n"
+        if mode == "pose":
+            kpt_count = max(
+                (
+                    len(box["keypoints"])
+                    for det in dets
+                    for box in _get_filtered_boxes(det)
+                    if box.get("keypoints")
+                ),
+                default=0,
+            )
+            if kpt_count:
+                yaml_text += f"kpt_shape: [{kpt_count}, 3]\n"
+        zf.writestr("data.yaml", yaml_text)
     buf.seek(0)
     return buf.getvalue()
 

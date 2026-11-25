@@ -44,8 +44,18 @@ async def chunk_init(request: Request) -> APIResponse:
 
     file_name = body.get("fileName", "dataset.zip")
     total_size = body.get("totalSize", 0)
-    fmt = body.get("format", "yolo")
+    fmt = body.get("format", "auto")
     project_id = body.get("projectId", "")
+    new_project_name = str(body.get("newProjectName", "")).strip()
+    mark_reviewed = body.get("markReviewed") is True
+
+    from ...services.dataset_import import IMPORT_FORMATS
+
+    if fmt not in IMPORT_FORMATS and fmt != "auto":
+        raise HTTPException(
+            400,
+            f"Unsupported format: {fmt}. Must be 'auto' or one of {sorted(IMPORT_FORMATS)}",
+        )
 
     if not total_size or not file_name:
         raise HTTPException(400, "fileName and totalSize are required")
@@ -84,6 +94,8 @@ async def chunk_init(request: Request) -> APIResponse:
         "totalChunks": total_chunks,
         "format": fmt,
         "projectId": project_id,
+        "newProjectName": new_project_name,
+        "markReviewed": mark_reviewed,
     }
     (chunk_dir / "meta.json").write_text(json.dumps(meta))
 
@@ -96,7 +108,7 @@ async def chunk_init(request: Request) -> APIResponse:
     )
 
 
-@router.post("/datasets/import/chunk/{upload_id}/{chunk_index}")
+@router.post("/datasets/import/chunk/{upload_id}/{chunk_index:int}")
 async def chunk_upload(
     upload_id: str,
     chunk_index: int,
@@ -223,28 +235,98 @@ def chunk_complete(
     def _run():
         db = SessionLocal()
         local_repo = DetectionRepository(db)
+        new_project = None
+        project_uuid = None
+        last_stats = {"detectedFormat": meta.get("format", "auto"), "boxCount": 0, "emptyCount": 0}
         try:
+            if meta.get("newProjectName"):
+                from ...models.project import Project
+
+                name = str(meta["newProjectName"]).strip()
+                if not name:
+                    raise ValueError("Project name is required")
+                if len(name) > 128:
+                    raise ValueError("Project name must be at most 128 characters")
+                new_project = Project(
+                    name=name,
+                    description=f"Imported from {meta.get('fileName', 'dataset.zip')}",
+                    categories=[],
+                )
+                db.add(new_project)
+                db.commit()
+                db.refresh(new_project)
+                project_uuid = new_project.id
+
             from ...services.projects import resolve_project_id
 
-            project_uuid = resolve_project_id(db, meta.get("projectId", ""))
+            if project_uuid is None:
+                project_uuid = resolve_project_id(db, meta.get("projectId", ""))
+
+            def _progress(done: int, total: int, stats: dict) -> None:
+                last_stats.update(stats)
+                _write_progress(
+                    import_id,
+                    {
+                        "total": total,
+                        "completed": done,
+                        "status": "processing",
+                        "projectId": str(project_uuid),
+                        **last_stats,
+                    },
+                )
+
             detection_ids = do_import(
-                db, local_repo, str(zip_path), meta["format"], cancel_event, project_id=project_uuid
+                db,
+                local_repo,
+                str(zip_path),
+                meta["format"],
+                cancel_event,
+                project_id=project_uuid,
+                review_status="accepted" if meta.get("markReviewed") else "pending",
+                on_progress=_progress,
             )
+            cancelled = cancel_event.is_set()
+            if cancelled and new_project is not None and not detection_ids:
+                db.delete(new_project)
+                db.commit()
+                new_project = None
+                project_uuid = None
             _write_progress(
                 import_id,
                 {
                     "total": len(detection_ids),
                     "completed": len(detection_ids),
-                    "status": "completed",
+                    "status": "cancelled" if cancelled else "completed",
                     "detectionIds": detection_ids,
+                    "projectId": str(project_uuid) if project_uuid else "",
+                    **last_stats,
                 },
             )
         except Exception as exc:
             logger.exception("Dataset import failed")
             _write_progress(
                 import_id,
-                {"total": 0, "completed": 0, "status": "failed", "error": str(exc)},
+                {
+                    "total": 0,
+                    "completed": 0,
+                    "status": "failed",
+                    "error": str(exc),
+                    "projectId": str(project_uuid) if project_uuid else "",
+                },
             )
+            if new_project is not None:
+                with suppress(Exception):
+                    db.rollback()
+                    from ...models.detection import Detection
+
+                    has_rows = (
+                        db.query(Detection.id)
+                        .filter(Detection.project_id == new_project.id)
+                        .first()
+                    )
+                    if has_rows is None:
+                        db.delete(new_project)
+                        db.commit()
         finally:
             db.close()
             zip_path.unlink(missing_ok=True)
@@ -277,8 +359,9 @@ def chunk_cancel(upload_id: str) -> APIResponse:
 @router.post("/datasets/import", status_code=201, deprecated=True)
 def import_dataset(
     file: UploadFile = File(...),
-    fmt: str = Form("yolo", alias="format"),
+    fmt: str = Form("auto", alias="format"),
     project_id: str = Form(""),
+    mark_reviewed: bool = Form(False),
     repo: DetectionRepository = Depends(get_repo),
 ) -> APIResponse:
     """[DEPRECATED] Use chunked upload instead.
@@ -286,10 +369,16 @@ def import_dataset(
     Upload a ZIP dataset and import annotations (direct, for smaller files).
     This endpoint is deprecated and will be removed in a future version.
     """
+    from ...services.dataset_import import IMPORT_FORMATS
     from ...services.dataset_import import import_dataset as do_import
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(400, "Only .zip files are supported")
+    if fmt not in IMPORT_FORMATS and fmt != "auto":
+        raise HTTPException(
+            400,
+            f"Unsupported format: {fmt}. Must be 'auto' or one of {sorted(IMPORT_FORMATS)}",
+        )
 
     max_size = 200 * 1024 * 1024  # 200MB for direct upload
     file.file.seek(0, 2)
@@ -325,17 +414,42 @@ def import_dataset(
     def _run():
         db = SessionLocal()
         local_repo = DetectionRepository(db)
+        last_stats = {"detectedFormat": fmt, "boxCount": 0, "emptyCount": 0}
         try:
+
+            def _progress(done: int, total: int, stats: dict) -> None:
+                last_stats.update(stats)
+                _write_progress(
+                    import_id,
+                    {
+                        "total": total,
+                        "completed": done,
+                        "status": "processing",
+                        "projectId": str(project_uuid),
+                        **last_stats,
+                    },
+                )
+
             detection_ids = do_import(
-                db, local_repo, str(zip_path), fmt, cancel_event, project_id=project_uuid
+                db,
+                local_repo,
+                str(zip_path),
+                fmt,
+                cancel_event,
+                project_id=project_uuid,
+                review_status="accepted" if mark_reviewed else "pending",
+                on_progress=_progress,
             )
+            cancelled = cancel_event.is_set()
             _write_progress(
                 import_id,
                 {
                     "total": len(detection_ids),
                     "completed": len(detection_ids),
-                    "status": "completed",
+                    "status": "cancelled" if cancelled else "completed",
                     "detectionIds": detection_ids,
+                    "projectId": str(project_uuid),
+                    **last_stats,
                 },
             )
         except Exception as exc:

@@ -3,8 +3,8 @@
 import logging
 from pathlib import Path
 
-from .helpers import find_dir, find_image_for_stem, read_image_size, save_image
-from .yolo import _read_yolo_names
+from .helpers import read_image_size, save_image
+from .yolo import _read_yolo_names, iter_yolo_pairs
 
 logger = logging.getLogger(__name__)
 
@@ -14,28 +14,18 @@ def parse_yolo_seg_zip(extract_dir: str) -> list[dict]:
     extract = Path(extract_dir)
     class_names = _read_yolo_names(extract)
 
-    labels_dir = find_dir(extract, "labels")
-    images_dir = find_dir(extract, "images")
-    if not labels_dir or not images_dir:
-        raise ValueError("YOLO Seg dataset must contain 'labels/' and 'images/' directories")
-
     items: list[dict] = []
-    for label_file in sorted(labels_dir.glob("*.txt")):
-        stem = label_file.stem
-        img_path = find_image_for_stem(images_dir, stem)
-        if not img_path:
-            logger.warning("No image found for label %s, skipping", label_file.name)
-            continue
-
+    for img_path, label_file in iter_yolo_pairs(extract, label="YOLO Seg"):
         w, h = read_image_size(str(img_path))
         if w == 0 or h == 0:
             continue
 
         boxes = []
-        for line in label_file.read_text().strip().splitlines():
-            box = _parse_yolo_seg_line(line, class_names, w, h)
-            if box:
-                boxes.append(box)
+        if label_file is not None:
+            for line in label_file.read_text(errors="ignore").strip().splitlines():
+                box = _parse_yolo_seg_line(line, class_names, w, h)
+                if box:
+                    boxes.append(box)
 
         saved_path = save_image(str(img_path), img_path.name)
         items.append(

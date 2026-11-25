@@ -61,7 +61,7 @@ export function FullStepsPage() {
     <div className="flex min-h-screen flex-col bg-background text-foreground lg:h-screen lg:overflow-hidden">
       <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-3 sm:px-6 lg:min-h-0">
         <div className="flex shrink-0 items-center justify-between">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">AutoYOLO showcase</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("brand.name")}</div>
           <Button variant="ghost" size="sm" asChild><Link to="/"><ArrowLeft /> {t("fullSteps.back")}</Link></Button>
         </div>
 
@@ -69,7 +69,7 @@ export function FullStepsPage() {
           <div className="flex items-center gap-4">
             <BrandMark className="size-14 text-foreground" />
             <div>
-              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">AutoYOLO</h1>
+              <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("brand.name")}</h1>
               <div className="mt-1 flex items-center gap-2"><span className="text-sm text-muted-foreground">{t("fullSteps.title")}</span><Badge variant="muted">{WORKFLOW.length - 1} {t("fullSteps.steps")}</Badge></div>
             </div>
           </div>

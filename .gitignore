@@ -3,6 +3,7 @@ backend/model/
 backend/trained_models/
 backend/training_runs/
 backend/uploads/
+backend/storage/
 runs/
 
 # Python
@@ -62,3 +63,12 @@ frontend/test-results/
 # Local test fixtures / backups
 test_images/
 backup.sql
+backups/
+
+# Runtime import/upload scratch space
+backend/import_progress/
+backend/import_chunks/
+
+# Local dev process markers
+vite.log
+.vite.pid

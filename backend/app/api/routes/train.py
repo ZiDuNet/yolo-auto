@@ -6,8 +6,8 @@ import asyncio
 import contextlib
 import json
 import logging
-import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 from uuid import UUID
 
@@ -20,9 +20,11 @@ from ...core.config import settings
 from ...core.database import get_db
 from ...models.train import TrainingDetection, TrainingJob
 from ...schemas.common import APIResponse
-from ...schemas.train import TrainingJobOut, TrainRequest
-from ...services.trainer import YOLO_SERIES
+from ...schemas.train import AugmentOptions, RetrainRequest, TrainRequest, training_job_out
+from ...services import jobs as job_service
 from ...services.projects import resolve_project_id
+from ...services.trainer import YOLO_SERIES, find_last_checkpoint, validate_train_options
+from ...services.trainers import list_frameworks
 from ...services.training_queue import cancel_job, enqueue_job
 from ..deps import get_request_id
 
@@ -35,10 +37,101 @@ def _ensure_training_enabled() -> None:
         raise HTTPException(403, "Training is disabled in annotation-only mode")
 
 
+def _augment_payload(augment: AugmentOptions | dict | None) -> dict | None:
+    if augment is None:
+        return None
+    if hasattr(augment, "model_dump"):
+        return augment.model_dump(exclude_unset=True)
+    return dict(augment)
+
+
+def _validate_options_or_400(
+    *,
+    resume: bool,
+    save_period: int,
+    augment: AugmentOptions | dict | None,
+    batch: int,
+) -> dict:
+    try:
+        return validate_train_options(
+            resume=resume,
+            save_period=save_period,
+            augment=_augment_payload(augment),
+            batch=batch,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _resume_checkpoint_or_400(db: Session, source_job_id: str) -> tuple[str, dict]:
+    try:
+        source_uuid = UUID(str(source_job_id))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, "resumeJobId is not a valid training job id") from exc
+
+    source = db.query(TrainingJob).filter(TrainingJob.id == source_uuid).first()
+    if not source:
+        raise HTTPException(404, f"Training job {source_job_id} not found")
+
+    work_dir = settings.project_root / "training_runs" / str(source.id)
+    checkpoint = find_last_checkpoint(work_dir)
+    if checkpoint is None:
+        raise HTTPException(
+            400,
+            f"Training job {source_job_id} has no last.pt checkpoint to resume from",
+        )
+    return str(checkpoint), dict(source.class_map or {})
+
+
+_TASK_TYPES = ("detect", "segment", "classify", "pose", "obb", "reid")
+_FRAMEWORKS = ("ultralytics", "dfine")
+
+
+def _normalise_framework(value: str | None, *, task_type: str, resume: bool) -> str:
+    framework = (value or "ultralytics").strip().lower()
+    if framework not in _FRAMEWORKS:
+        raise HTTPException(400, "framework 必须是 ultralytics 或 dfine")
+    if task_type not in _TASK_TYPES:
+        raise HTTPException(400, f"task_type 必须是 {' / '.join(_TASK_TYPES)}")
+    if framework == "dfine":
+        if task_type != "detect":
+            raise HTTPException(400, "D-FINE 仅支持 detect 任务")
+        if resume:
+            raise HTTPException(400, "D-FINE 暂不支持断点续训")
+    return framework
+
+
+def _create_unified_job(db: Session, training_job: TrainingJob, *, title: str) -> None:
+    """Create the mirrored ``jobs`` row used by the front-end task dock."""
+    unified = job_service.create_job(
+        db,
+        kind="train",
+        params={
+            "trainingJobId": str(training_job.id),
+            "modelVariant": training_job.model_variant,
+            "epochs": training_job.epochs,
+            "batch": training_job.batch,
+            "options": training_job.options or {},
+        },
+        project_id=training_job.project_id,
+        title=title,
+    )
+    training_job.options = {**(training_job.options or {}), "jobId": str(unified.id)}
+    db.commit()
+    db.refresh(training_job)
+
+
 @router.get("/variants")
 def list_variants() -> APIResponse:
     """Return available YOLO model variants."""
-    return APIResponse(data=YOLO_SERIES)
+    data = {key: {**item, "tasks": list(_TASK_TYPES)} for key, item in YOLO_SERIES.items()}
+    return APIResponse(data=data)
+
+
+@router.get("/frameworks")
+def list_train_frameworks() -> APIResponse:
+    """Return available training frameworks (plugins)."""
+    return APIResponse(data=list_frameworks())
 
 
 @router.post("/jobs", status_code=201)
@@ -52,6 +145,27 @@ def create_training_job(
         project_uuid = resolve_project_id(db, body.project_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+    options = _validate_options_or_400(
+        resume=body.resume,
+        save_period=body.save_period,
+        augment=body.augment,
+        batch=body.batch,
+    )
+    framework = _normalise_framework(body.framework, task_type=body.task_type, resume=body.resume)
+    options["framework"] = framework
+    options["modelVariant"] = body.model_variant
+    resume_class_map: dict | None = None
+    if body.resume:
+        if not body.resume_job_id:
+            raise HTTPException(
+                400,
+                "resume=true requires resumeJobId: a brand new job has no checkpoint. "
+                "Use resumeJobId to continue an existing training job.",
+            )
+        options["resumeFrom"], source_class_map = _resume_checkpoint_or_400(db, body.resume_job_id)
+        resume_class_map = source_class_map or None
+
     job = TrainingJob(
         project_id=project_uuid,
         model_variant=body.model_variant,
@@ -61,6 +175,8 @@ def create_training_job(
         train_ratio=body.train_ratio,
         val_ratio=body.val_ratio,
         task_type=body.task_type,
+        options=options,
+        class_map=resume_class_map,
         status="pending",
     )
     db.add(job)
@@ -76,12 +192,13 @@ def create_training_job(
     db.commit()
     db.refresh(job)
 
+    label = "D-FINE" if framework == "dfine" else "YOLO"
+    _create_unified_job(db, job, title=f"{label} 训练 · {job.model_variant}")
+
     # Queue the job — worker picks it up when ready
     enqueue_job()
 
-    return APIResponse(
-        data=TrainingJobOut.model_validate(job).model_dump(by_alias=True),
-    )
+    return APIResponse(data=training_job_out(job).model_dump(by_alias=True))
 
 
 @router.get("/jobs/{job_id}/progress")
@@ -152,7 +269,7 @@ def list_jobs(
         .all()
     )
     return APIResponse(
-        data=[TrainingJobOut.model_validate(j).model_dump(by_alias=True) for j in items],
+        data=[training_job_out(j).model_dump(by_alias=True) for j in items],
         total=total,
         page=page,
         page_size=page_size,
@@ -167,7 +284,7 @@ def get_job(
     job = db.query(TrainingJob).filter(TrainingJob.id == job_id).first()
     if not job:
         raise HTTPException(404, f"Training job {job_id} not found")
-    return APIResponse(data=TrainingJobOut.model_validate(job).model_dump(by_alias=True))
+    return APIResponse(data=training_job_out(job).model_dump(by_alias=True))
 
 
 @router.post("/jobs/{job_id}/rename")
@@ -185,7 +302,7 @@ async def rename_job(
     job.name = body.get("name", "").strip()[:128] or None
     db.commit()
     db.refresh(job)
-    return APIResponse(data=TrainingJobOut.model_validate(job).model_dump(by_alias=True))
+    return APIResponse(data=training_job_out(job).model_dump(by_alias=True))
 
 
 @router.post("/jobs/{job_id}/cancel")
@@ -204,7 +321,7 @@ def cancel_training_job(
         raise HTTPException(500, "Failed to cancel job")
 
     db.refresh(job)
-    return APIResponse(data=TrainingJobOut.model_validate(job).model_dump(by_alias=True))
+    return APIResponse(data=training_job_out(job).model_dump(by_alias=True))
 
 
 @router.post("/jobs/{job_id}/delete", status_code=204)
@@ -239,9 +356,15 @@ def download_dataset(
         tmp_path = Path(tmp.name)
 
     try:
-        base = shutil.make_archive(str(tmp_path.with_suffix("")), "zip", work_dir)
+        # ``runs/`` holds ultralytics checkpoints once resume support is enabled;
+        # keep the dataset archive limited to images/labels/data.yaml as before.
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in work_dir.rglob("*"):
+                relative = path.relative_to(work_dir)
+                if path.is_file() and "runs" not in relative.parts:
+                    archive.write(path, relative)
         return FileResponse(
-            base,
+            tmp_path,
             media_type="application/zip",
             filename=f"dataset_{job.model_variant}.zip",
         )
@@ -302,7 +425,7 @@ def export_onnx(
 
     try:
         model = YOLO(str(pt_path))
-        export_path = model.export(format="onnx", imgsz=640, half=False)
+        export_path = model.export(format="onnx", imgsz=job.imgsz, half=False)
         onnx = (
             str(export_path) if isinstance(export_path, str) else str(pt_path.with_suffix(".onnx"))
         )
@@ -326,33 +449,72 @@ def download_model(
     job = db.query(TrainingJob).filter(TrainingJob.id == job_id).first()
     if not job or not job.model_path:
         raise HTTPException(404, "Model not found or training not completed")
+    suffix = Path(job.model_path).suffix or ".pt"
     return FileResponse(
         job.model_path,
         media_type="application/octet-stream",
-        filename=f"{job.model_variant}_finetuned.pt",
+        filename=f"{job.model_variant}_finetuned{suffix}",
     )
 
 
 @router.post("/jobs/{job_id}/retrain")
 def retrain_job(
     job_id: UUID,
+    body: RetrainRequest | None = None,
     db: Session = Depends(get_db),
-):
+) -> APIResponse:
     """Re-run training with the same detection_ids and settings."""
     _ensure_training_enabled()
     job = db.query(TrainingJob).filter(TrainingJob.id == job_id).first()
     if not job:
         raise HTTPException(404, "Training job not found")
 
+    old_options = dict(job.options or {})
+    epochs = body.epochs if body and body.epochs is not None else job.epochs
+    imgsz = body.imgsz if body and body.imgsz is not None else job.imgsz
+    batch = body.batch if body and body.batch is not None else job.batch
+    train_ratio = body.train_ratio if body and body.train_ratio is not None else job.train_ratio
+    val_ratio = body.val_ratio if body and body.val_ratio is not None else job.val_ratio
+    task_type = body.task_type if body and body.task_type is not None else job.task_type
+    resume = bool(body.resume) if body and body.resume is not None else False
+    framework = _normalise_framework(
+        body.framework if body and body.framework is not None else old_options.get("framework"),
+        task_type=task_type,
+        resume=resume,
+    )
+    save_period = (
+        body.save_period
+        if body and body.save_period is not None
+        else int(old_options.get("save_period", 5))
+    )
+    augment: dict | None = dict(old_options.get("augment") or {}) or None
+    if body and body.augment is not None:
+        augment = {**(augment or {}), **(_augment_payload(body.augment) or {})}
+
+    options = _validate_options_or_400(
+        resume=resume,
+        save_period=save_period,
+        augment=augment,
+        batch=batch,
+    )
+    options["framework"] = framework
+    options["modelVariant"] = job.model_variant
+    resume_class_map = dict(job.class_map or {}) or None
+    if resume:
+        options["resumeFrom"], source_class_map = _resume_checkpoint_or_400(db, str(job.id))
+        resume_class_map = source_class_map or resume_class_map
+
     new_job = TrainingJob(
         project_id=job.project_id,
         model_variant=job.model_variant,
-        epochs=job.epochs,
-        imgsz=job.imgsz,
-        batch=job.batch,
-        train_ratio=job.train_ratio,
-        val_ratio=job.val_ratio,
-        task_type=job.task_type,
+        epochs=epochs,
+        imgsz=imgsz,
+        batch=batch,
+        train_ratio=train_ratio,
+        val_ratio=val_ratio,
+        task_type=task_type,
+        options=options,
+        class_map=resume_class_map,
         status="pending",
     )
     db.add(new_job)
@@ -368,6 +530,9 @@ def retrain_job(
     db.commit()
     db.refresh(new_job)
 
+    label = "D-FINE" if framework == "dfine" else "YOLO"
+    _create_unified_job(db, new_job, title=f"{label} 重训 · {new_job.model_variant}")
+
     enqueue_job()
 
-    return APIResponse(data=TrainingJobOut.model_validate(new_job).model_dump(by_alias=True))
+    return APIResponse(data=training_job_out(new_job).model_dump(by_alias=True))

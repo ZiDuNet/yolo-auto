@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { ModelDownloadButton } from "@/components/ModelDownloadButton";
+import { ProviderSettingsCard } from "@/components/ProviderSettingsCard";
 import { useTheme } from "@/hooks/useTheme";
 import { getAppConfig, getModelStatus, getSam2Status, checkSam3Health, setInferenceDevice } from "@/services/api";
 
@@ -43,6 +44,7 @@ export function SettingsPage() {
     <div>
       <PageHeader title={t("settings.title")} subtitle={t("settings.subtitle")} />
       <div className="grid gap-4 xl:grid-cols-3">
+        <ProviderSettingsCard />
         <Card className="xl:col-span-2">
           <CardHeader className="flex-row items-start justify-between gap-3">
             <div>
@@ -52,7 +54,9 @@ export function SettingsPage() {
             <div className="flex flex-wrap justify-end gap-1">
               <Badge variant="success">{data.device.toUpperCase()}</Badge>
               <Badge variant={data.rocm ? "warning" : "muted"}>{data.rocm ? "ROCm" : "CUDA/CPU"}</Badge>
-              <Badge variant={data.jevConfigured ? "success" : "muted"}>Jev</Badge>
+              <Badge variant={data.jevConfigured ? "success" : "muted"}>
+                {data.jevProvider === "openai_compat" ? "VLM" : "API"}
+              </Badge>
             </div>
           </CardHeader>
           <CardContent className="grid gap-4">

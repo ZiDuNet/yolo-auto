@@ -15,7 +15,7 @@ def ensure_default_project(db: Session) -> Project:
         project = Project(
             id=DEFAULT_PROJECT_UUID,
             name="Default Project",
-            description="Default workspace for existing AutoYOLO data.",
+            description="Default workspace for existing data.",
             categories=[],
         )
         db.add(project)

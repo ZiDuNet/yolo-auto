@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Jev-AutoYOLO CLI — one command to setup and launch."""
+"""ChaoXi Foundry CLI — one command to setup and launch."""
 
 import json
 import os
@@ -524,7 +524,7 @@ def start_frontend():
 
 
 def cmd_start():
-    print(green("Jev-AutoYOLO\n"))
+    print(green("潮汐·铸模 (ChaoXi Foundry)\n"))
     ensure_setup_done()
 
     backend = start_backend()
@@ -540,7 +540,7 @@ def cmd_start():
         sys.exit(1)
 
     print(f"\n{'━' * 46}")
-    print(f"  {green('Jev-AutoYOLO')}")
+    print(f"  {green('潮汐·铸模 (ChaoXi Foundry)')}")
     print(f"  前端:   {cyan(f'http://localhost:{FRONTEND_PORT}')}")
     print(f"  后端:   {cyan(f'http://localhost:{BACKEND_PORT}')}")
     print(f"  API:    {cyan(f'http://localhost:{BACKEND_PORT}/docs')}")
@@ -626,7 +626,7 @@ def cmd_status():
 
 
 def cmd_setup(skip_models=False, model_selection="all"):
-    print(green("Jev-AutoYOLO Setup\n"))
+    print(green("潮汐·铸模 (ChaoXi Foundry) Setup\n"))
     check_python()
     check_node()
     check_pnpm()
@@ -645,7 +645,7 @@ def cmd_setup(skip_models=False, model_selection="all"):
 
 
 def print_help():
-    print("""Jev-AutoYOLO CLI
+    print("""ChaoXi Foundry CLI
 
 Usage: python3 cli.py <command> [options]
 

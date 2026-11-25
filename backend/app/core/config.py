@@ -46,7 +46,29 @@ class Settings(BaseSettings):
     jev_max_tiles: int = 4
     jev_tile_overlap: float = 0.1
     jev_max_concurrency: int = 4
+    jev_max_retries: int = 2
     jev_fallback_to_local: bool = True
+
+    # ── Generic OpenAI-compatible vision provider ───────
+    # Values can be managed from Settings → Model access. Environment values
+    # remain useful for headless deployments and for initial bootstrap.
+    openai_compat_base_url: str = ""
+    openai_compat_api_key: str = ""
+    openai_compat_model: str = ""
+    openai_compat_timeout_seconds: float = 120.0
+    openai_compat_disable_thinking: bool = True
+    openai_compat_max_retries: int = 2
+
+    # LocateAnything can run from local weights or an OpenAI-compatible server.
+    locate_anything_base_url: str = ""
+    locate_anything_api_key: str = ""
+    locate_anything_model: str = ""
+
+    # LocateAnything hosted on ModelScope Studio (Gradio API, not OpenAI).
+    modelscope_base_url: str = ""
+    modelscope_token: str = ""
+    modelscope_model: str = ""
+    modelscope_max_retries: int = 2
 
     @property
     def resolved_jev_provider(self) -> str:
@@ -130,10 +152,17 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 20
     max_import_size_mb: int = 10240  # 10 GB
     max_video_upload_size_mb: int = 500
+    max_tool_upload_size_mb: int = 4096
 
     @property
     def project_root(self) -> Path:
         return Path(__file__).resolve().parent.parent.parent
+
+    @property
+    def artifact_dir(self) -> Path:
+        d = self.project_root / "storage" / "artifacts"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
 
     @property
     def upload_dir(self) -> Path:

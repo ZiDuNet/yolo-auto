@@ -1,6 +1,6 @@
 # User Guide
 
-Welcome to Jev-AutoYOLO! This guide will help you get started and make the most of this end-to-end object detection auto-labeling and training platform.
+Welcome to ChaoXi Foundry (潮汐·铸模)! This guide will help you get started and make the most of this end-to-end object detection auto-labeling and training platform.
 
 > **Jev API key:** see [Configure the Jev API key](./getting-started.md#configure-the-jev-api-key) for TypeSafe/OpenRouter key setup.
 

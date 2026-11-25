@@ -1,4 +1,4 @@
-# Jev-AutoYOLO
+# ChaoXi Foundry (潮汐·铸模)
 
 [简体中文](README_ZH.md) | English
 
@@ -56,7 +56,7 @@ flowchart LR
 
 Comprehensive guides: quick start, annotation best practices, training parameter tuning, model deployment.
 
-### Production Deployment (no Docker)
+### Production Deployment (host)
 
 Use the bundled deployment helper to install dependencies, build the frontend, initialize the database, and serve the UI and API from one port.
 
@@ -70,6 +70,9 @@ Use the bundled deployment helper to install dependencies, build the frontend, i
 ./deploy.sh restart
 ./deploy.sh stop
 ./deploy.sh logs
+./deploy.sh doctor     # environment checks (Python/DB/port/GPU/disk)
+./deploy.sh backup     # database + data directory backup
+./deploy.sh upgrade    # dependencies + migrations + UI build + restart
 ```
 
 Access the UI at `http://<host>:8000` and API docs at `http://<host>:8000/docs`.
@@ -81,7 +84,20 @@ Runtime files:
 - `backend/autolabeling.db` — default SQLite database
 - `backend/modelscope_models/` — web-downloaded model cache
 
-For development mode with Vite hot reload, use `./start.sh` or `python3 cli.py start`. An optional `docker-compose.yml` is kept for users who prefer containers; it is not the default deployment path.
+systemd and nginx templates live in `deploy/`. Full instructions (PostgreSQL, HTTPS, AMD ROCm, troubleshooting) are in the **[deployment guide](docs/deployment.md)**.
+
+### Docker Compose
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
+docker compose up -d --build              # CPU / remote Jev only
+docker compose -f docker-compose.yml -f docker-compose.gpu-nvidia.yml up -d --build
+```
+
+The UI is served on `:8080` by default. NVIDIA requires nvidia-container-toolkit on the host; AMD ROCm is best deployed on the host. See the [deployment guide](docs/deployment.md).
+
+For development mode with Vite hot reload, use `./start.sh` or `python3 cli.py start`.
 
 ### Manual Setup
 
@@ -99,9 +115,11 @@ For development mode with Vite hot reload, use `./start.sh` or `python3 cli.py s
 
 **Setup:**
 
+> The repository URL still uses the legacy `Jev-AutoYOLO` name; the product is now ChaoXi Foundry (潮汐·铸模).
+
 ```bash
 git clone https://github.com/DreamBlooms/Jev-AutoYOLO
-cd Jev-AutoYOLO
+cd Jev-AutoYOLO   # rename the directory to chaoxi-foundry if you prefer
 
 # Backend
 cd backend

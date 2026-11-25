@@ -6,6 +6,8 @@ import { downloadBlob, exportAll } from "@/services/api";
 const FORMATS = [
   { value: "yolo", label: "YOLO (.txt)" },
   { value: "yolo-seg", label: "YOLO Segmentation" },
+  { value: "yolo-obb", label: "YOLO OBB" },
+  { value: "yolo-pose", label: "YOLO Pose" },
   { value: "coco", label: "COCO JSON" },
   { value: "voc", label: "Pascal VOC" },
   { value: "createml", label: "CreateML JSON" },
@@ -14,12 +16,13 @@ const FORMATS = [
 export function AnnotationExportPanel({ total }: { total: number }) {
   const { t } = useTranslation();
   const [format, setFormat] = useState<(typeof FORMATS)[number]["value"]>("yolo");
+  const [excludeEmpty, setExcludeEmpty] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const handleExport = async () => {
     setExporting(true);
     try {
-      const blob = await exportAll(format);
+      const blob = await exportAll(format, undefined, { excludeEmpty });
       downloadBlob(blob, `annotations_${format}.zip`);
       toast.success(t("annotationExport.success"));
     } catch {
@@ -44,6 +47,15 @@ export function AnnotationExportPanel({ total }: { total: number }) {
           </option>
         ))}
       </select>
+      <label className="flex items-center gap-2 text-xs text-gray-500">
+        <input
+          type="checkbox"
+          checked={excludeEmpty}
+          onChange={(event) => setExcludeEmpty(event.target.checked)}
+          className="h-3.5 w-3.5 rounded"
+        />
+        {t("annotationExport.excludeEmpty")}
+      </label>
       <button
         type="button"
         disabled={exporting || total === 0}
